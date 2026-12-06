@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "partials/stories.html" import byline %}
+{% from "partials/stories.html" import byline, story_row %}
 
 {% block title %}{{ story.title }} | Branch Spoken{% endblock %}
 {% block body_class %}page-story{% endblock %}
 
 {% block scripts %}
-  {% if story.audio %}
+  {% if story.audio|media_exists %}
     <script src="{{ url_for('static', filename='js/story.js') }}" defer></script>
   {% endif %}
 {% endblock %}
@@ -50,10 +50,16 @@
       {% if story.audio %}
         <section class="player" aria-labelledby="listen-heading">
           <h2 id="listen-heading">Listen</h2>
-          <audio controls src="{{ story.audio|media_url }}">
-            Your browser can't play this recording. You can still read it below.
-          </audio>
-          <p>{{ story.teller.first }}'s voice{% if story.audio_length %} &middot; {{ story.audio_length }}{% endif %}</p>
+          {% if story.audio|media_exists %}
+            <audio controls src="{{ story.audio|media_url }}">
+              Your browser can't play this recording. You can still read it below.
+            </audio>
+            <p class="missing-media" hidden>This recording won't play. You can still read it below.</p>
+            <p>{% if story.teller %}{{ story.teller.first }}'s voice{% else %}Recording{% endif %}
+              {%- if story.audio_length %} &middot; {{ story.audio_length }}{% endif %}</p>
+          {% else %}
+            <p class="missing-media">The recording for this story is missing. You can still read it below.</p>
+          {% endif %}
         </section>
       {% endif %}
 
@@ -83,6 +89,15 @@
       {% endif %}
 
     </article>
+
+    {% if versions %}
+      <section class="versions" aria-labelledby="versions-heading">
+        <h2 class="eyebrow" id="versions-heading">Other versions of this story</h2>
+        <ul class="story-list">
+          {% for s in versions %}{{ story_row(s) }}{% endfor %}
+        </ul>
+      </section>
+    {% endif %}
 
     <section class="card" aria-labelledby="add-heading">
       <h2 id="add-heading">Remember it differently?</h2>

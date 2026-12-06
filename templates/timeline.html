@@ -13,12 +13,15 @@
 
     <section aria-labelledby="timeline-heading">
       <p class="eyebrow">Timeline</p>
-      <h1 id="timeline-heading">Two branches, one century</h1>
+      <h1 id="timeline-heading">{{ title }}</h1>
 
-      <div class="timeline-heads">
-        <p class="side-sullivan">Sullivan &middot; Boston</p>
-        <p class="side-miller">Miller &middot; Minneapolis</p>
-      </div>
+      {% if sides %}
+        <div class="timeline-heads">
+          {% for side, name in sides %}
+            <p class="side-{{ side }}">{{ name }}</p>
+          {% endfor %}
+        </div>
+      {% endif %}
 
       <ol class="timeline">
         {% for e in entries %}
@@ -39,9 +42,15 @@
           </li>
         {% endfor %}
       </ol>
+
+      {% if not entries %}
+        <p class="empty-message">Add the years people were born, from their pages, and they'll line up here.</p>
+      {% endif %}
     </section>
 
-    <a class="jump" href="#married-1994">Where the branches meet &middot; 1994</a>
+    {% if jump %}
+      <a class="jump" href="#{{ jump.anchor }}">{{ jump.note or jump.title }} &middot; {{ jump.year }}</a>
+    {% endif %}
 
   </main>
 

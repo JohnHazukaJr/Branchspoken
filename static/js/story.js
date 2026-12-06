@@ -28,6 +28,12 @@ function highlightCurrent() {
   });
 }
 
+// the file is there but can't be played (damaged, or a format this browser can't read)
+audio.addEventListener('error', () => {
+  audio.hidden = true;
+  document.querySelector('.player .missing-media').hidden = false;
+});
+
 audio.addEventListener('play', () => transcriptSection.classList.add('is-playing'));
 audio.addEventListener('timeupdate', highlightCurrent);
 audio.addEventListener('ended', () => {

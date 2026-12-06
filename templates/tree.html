@@ -56,24 +56,39 @@
       <h2 class="visually-hidden" id="tree-heading">Family tree</h2>
 
       {% for b in tree.branches %}
-        <section class="branch branch-{{ b.side }}" aria-labelledby="branch-{{ b.side }}">
-          <h3 id="branch-{{ b.side }}">{{ b.title }}</h3>
+        {# lines alternate blue and green #}
+        <section class="branch branch-line-{{ 'a' if loop.index is odd else 'b' }}" aria-labelledby="branch-{{ loop.index }}">
+          <h3 id="branch-{{ loop.index }}">{{ b.title }}</h3>
           <ul class="tree">
             {{ branch(b.root) }}
           </ul>
         </section>
       {% endfor %}
 
-      {% if tree.meet %}
-        <section class="branch branch-meet" aria-labelledby="branches-meet">
-          <h3 id="branches-meet">Where the branches meet</h3>
-          {{ node(tree.meet.couple, tag="p", extra=" meet") }}
-          <ul class="tree joined">
-            {% for child in tree.meet.couple.children %}
-              <li>{{ node(child) }}</li>
-            {% endfor %}
-          </ul>
+      {% for m in tree.meets %}
+        <section class="branch branch-meet" aria-labelledby="meet-{{ loop.index }}">
+          <h3 id="meet-{{ loop.index }}">{{ m.title }}</h3>
+          {{ node(m.couple, tag="p", extra=" meet") }}
+          {% if m.couple.children %}
+            <ul class="tree joined">
+              {% for child in m.couple.children %}{{ branch(child) }}{% endfor %}
+            </ul>
+          {% endif %}
         </section>
+      {% endfor %}
+
+      {% if waiting %}
+        <aside class="prompt" aria-labelledby="waiting-heading">
+          <h2 id="waiting-heading">{{ waiting|map(attribute="first")|join(", ") }} joined, but {{ "isn't" if waiting|length == 1 else "aren't" }} on the tree yet</h2>
+          <p>Open the relative they're closest to, add a parent, child, husband or wife, or brother or sister,
+            and pick them under &ldquo;Someone already in the family?&rdquo;</p>
+        </aside>
+      {% elif not viewer_placed %}
+        <aside class="prompt" aria-labelledby="unplaced-heading">
+          <h2 id="unplaced-heading">You're in {{ tree.name }}, but not on the tree yet</h2>
+          <p>A Keeper or Editor can place you next to your parents, children or husband or wife.
+            Until then you can still read and add stories.</p>
+        </aside>
       {% endif %}
 
       {% if tree.people_count == 1 and g.viewer %}

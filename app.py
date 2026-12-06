@@ -1,15 +1,19 @@
 import os
 import re
 from datetime import timedelta
+from pathlib import Path
 
 from flask import (Flask, abort, g, redirect, render_template, request,
                    send_from_directory, session, url_for)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 from markupsafe import Markup, escape
 
 import accounts
+import mail
+import archive as shoebox
 import db
 import family as fam
 import invites
@@ -35,6 +39,11 @@ app.config.update(
 )
 db.init_app(app)
 
+# behind a host like Render, trust its proxy for the visitor's address and https,
+# so rate limits count each visitor separately and emailed links start with https://
+if os.environ.get("TRUST_PROXY", "").strip().lower() in ("1", "true", "yes"):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
 # every form that changes something has to carry a token from our own pages
 csrf = CSRFProtect(app)
 
@@ -49,7 +58,7 @@ CONTENT_POLICY = "; ".join([
     "script-src 'self'",
     "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",   # map pins set their spot inline
     "font-src https://fonts.gstatic.com",
-    "img-src 'self' data:",
+    "img-src 'self' data: blob:",                    # blob: shows a picked photo before it's saved
     "media-src 'self' blob:",
     "connect-src 'self'",
     "form-action 'self'",
@@ -104,7 +113,7 @@ def too_big(error):
                            message="Files can be up to 25 MB."), 413
 
 # pages you can see without signing in
-PUBLIC_PAGES = {"welcome", "login", "signup", "join", "static"}
+PUBLIC_PAGES = {"welcome", "login", "signup", "join", "forgot_password", "reset_password", "static"}
 
 
 # ---------- Signing in ----------
@@ -161,6 +170,16 @@ def media_url(path):
     return url_for("static", filename=path)
 
 
+@app.template_filter("media_exists")
+def media_exists(path):
+    """False if a recording or photo's file has gone missing, so pages can say so."""
+    if not path:
+        return False
+    if path.startswith("uploads/"):
+        return (memories.UPLOAD_DIR / path.removeprefix("uploads/")).is_file()
+    return (Path(app.static_folder) / path).is_file()
+
+
 @app.template_filter("record_links")
 def record_links(text):
     """Turn [words](record-id) in a transcript into a highlighted link to the record."""
@@ -198,6 +217,49 @@ def login():
                            next=request.values.get("next", ""))
 
 
+@app.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def forgot_password():
+    """Email a link to choose a new password. The page says the same thing whether
+    or not there's an account, so it can't be used to find out who has one."""
+    sent = False
+    if request.method == "POST":
+        email = request.form.get("email", "").strip()
+        reset = accounts.start_password_reset(email) if email else None
+        if reset:
+            token, first = reset
+            link = url_for("reset_password", token=token, _external=True)
+            try:
+                mail.send(email, "Choose a new Branch Spoken password",
+                          f"Hi {first},\n\nSomeone asked to reset the password for your Branch Spoken account. "
+                          f"To choose a new one, open this link within the next hour:\n\n{link}\n\n"
+                          "If that wasn't you, you can ignore this email. Your password hasn't changed.")
+            except Exception:
+                app.logger.exception("Couldn't send the password reset email")
+        sent = True
+    return render_template("forgot-password.html", sent=sent, form=request.form)
+
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+@limiter.limit("10 per hour", methods=["POST"])
+def reset_password(token):
+    if not accounts.user_for_reset(token):
+        return render_template("error.html", title="That link has expired",
+                               message="Reset links work once, for an hour. Ask for a new one from the sign-in page."), 404
+
+    error = None
+    if request.method == "POST":
+        try:
+            user = accounts.reset_password(token, request.form.get("password", ""))
+        except accounts.AccountError as problem:
+            error = str(problem)
+        else:
+            families = accounts.families_of(user["person_id"])
+            sign_in(user["id"], user["person_id"], families[0] if families else None)
+            return redirect(url_for("tree"))
+    return render_template("reset-password.html", token=token, error=error)
+
+
 @app.route("/signup", methods=["GET", "POST"])
 @limiter.limit("10 per hour", methods=["POST"])
 def signup():
@@ -211,7 +273,7 @@ def signup():
         try:
             user_id, person_id, family_id = accounts.sign_up(
                 form["first_name"], form["last_name"], born,
-                form["email"], form["password"], form["tree_name"])
+                form["email"], form["password"], form["tree_name"], sex=form.get("sex"))
         except accounts.AccountError as problem:
             error = str(problem)
         else:
@@ -227,11 +289,21 @@ def join():
     error = None
     code = request.values.get("code", "").strip()
 
-    if request.method == "POST":
+    if request.method == "POST" and g.viewer:
+        # already has an account: join this tree too
+        try:
+            family_id = accounts.join_with_account(g.viewer["id"], code)
+        except accounts.AccountError as problem:
+            error = str(problem)
+        else:
+            session["family_id"] = family_id
+            return redirect(url_for("tree"))
+    elif request.method == "POST":
         form = request.form
         try:
             user_id, person_id, family_id = accounts.join(
-                code, form["first_name"], form["last_name"], form["email"], form["password"])
+                code, form["first_name"], form["last_name"], form["email"], form["password"],
+                sex=form.get("sex"))
         except accounts.AccountError as problem:
             error = str(problem)
         else:
@@ -271,7 +343,13 @@ def tree():
         abort(404)
     family_tree = fam.family_tree(family_id)
     families = {fid: fam.FAMILIES[fid] for fid in g.families}
-    return render_template("tree.html", tree=family_tree, families=families)
+    # members who joined but aren't drawn yet: Keepers and Editors can place them
+    can_place = fam.VIEWER_ROLES.get(family_id) in ("keeper", "editor")
+    invited = {m["person"] for m in fam.MEMBERS if m["family"] == family_id and m["role"] == "pending"}
+    waiting = [p for p in fam.unplaced_members(family_id) if p["id"] not in invited]
+    return render_template("tree.html", tree=family_tree, families=families,
+                           waiting=waiting if can_place else [],
+                           viewer_placed=g.viewer["id"] in fam.tree_people(family_id))
 
 
 @app.route("/relatives/<person_id>")
@@ -280,6 +358,19 @@ def relative(person_id):
         abort(404)
     profile = fam.profile(person_id)
     return render_template("relative.html", **profile)
+
+
+@app.route("/relatives/<person_id>/listen")
+def listen(person_id):
+    """Every voice story about someone, oldest first, played one after another."""
+    if not fam.can_see(person_id):
+        abort(404)
+    voice = [s for s in fam.stories_about(person_id) if s["type"] == "voice"]
+    if not voice:
+        return redirect(url_for("relative", person_id=person_id))
+    voice.sort(key=lambda s: s.get("year") or 9999)
+    return render_template("listen.html", person=fam.get_person(person_id), stories=voice,
+                           minutes=sum(s.get("minutes") or 0 for s in voice))
 
 
 @app.route("/relatives/<person_id>/add", methods=["GET", "POST"])
@@ -372,7 +463,8 @@ def family():
         try:
             person_id = invites.create_invite(
                 family_id, g.viewer["id"], request.form.get("name", ""),
-                request.form.get("relationship", ""), request.form.get("contact", ""))
+                request.form.get("relationship", ""), request.form.get("contact", ""),
+                on_tree=fam.tree_people(family_id))
         except invites.InviteError as problem:
             error = str(problem)
         else:
@@ -386,8 +478,9 @@ def family():
                            invite_code=fam.FAMILIES[family_id]["invite_code"],
                            family_name=fam.FAMILIES[family_id]["name"],
                            is_keeper=accounts.role_in(g.viewer["id"], family_id) == "keeper",
-                           relationships=invites.RELATIONSHIPS, sent=sent,
-                           error=error, form=request.form)
+                           relationships=invites.RELATIONSHIPS, sent=sent, error=error,
+                           # "Invite" on someone's page fills in their name and relationship
+                           form=request.form if request.method == "POST" else request.args)
 
 
 @app.route("/family/invites/<person_id>/cancel", methods=["POST"])
@@ -397,6 +490,17 @@ def cancel_invite(person_id):
     if not invites.cancel_invite(family_id, person_id, g.viewer["id"], is_keeper):
         abort(404)
     return redirect(url_for("family"))
+
+
+@app.route("/family/members/<person_id>/role", methods=["POST"])
+def change_role(person_id):
+    """Keepers can make members Editors or Storytellers."""
+    family_id = current_family()
+    if accounts.role_in(g.viewer["id"], family_id) != "keeper" or person_id == g.viewer["id"]:
+        abort(403)
+    if not accounts.change_role(family_id, person_id, request.form.get("role", "")):
+        abort(404)
+    return redirect(url_for("family") + "#members-heading")
 
 
 @app.route("/family/new-invite-code", methods=["POST"])
@@ -414,6 +518,7 @@ def new_invite_code():
 def stories():
     story_list = fam.all_stories()
     place = fam.PLACES.get(request.args.get("place"))
+    place = place if place and place["family"] in fam.VIEWER_FAMILIES else None
     if place:
         story_list = [s for s in story_list if s.get("place") == request.args["place"]]
 
@@ -427,6 +532,7 @@ def stories():
     shown = len([s for s in story_list if not s["hidden"]])
 
     return render_template("stories.html", stories=story_list, place=place, story_type=story_type,
+                           timeline_title=fam.timeline_title(),
                            types=fam.STORY_TYPES, search=search, shown=shown,
                            total=len(fam.all_stories()), teller_count=len(fam.storytellers()))
 
@@ -445,7 +551,8 @@ def story(story_id):
 
     return render_template("story.html", story=current, position=position + 1,
                            count=len(siblings), previous_story=previous_story,
-                           next_story=next_story, can_edit=fam.can_edit_story(story_id))
+                           next_story=next_story, can_edit=fam.can_edit_story(story_id),
+                           versions=fam.other_versions(story_id))
 
 
 @app.route("/stories/<story_id>/edit", methods=["GET", "POST"])
@@ -463,7 +570,7 @@ def edit_story(story_id):
         form["transcript"] = request.form.get("story", "")
         subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
         try:
-            memories.update_story(story_id, form, request.files, subjects, fam.PLACES)
+            memories.update_story(story_id, form, request.files, subjects, current_family())
         except memories.StoryError as problem:
             error = str(problem)
         else:
@@ -511,9 +618,11 @@ def add_memory():
         subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
         record_id = request.form.get("record")
         record_id = record_id if fam.can_see_record(record_id) else None
+        reply_to = request.form.get("reply")
+        reply_to = reply_to if fam.can_see_story(reply_to) else None
         try:
-            story_id = memories.save_memory(request.form, request.files, teller_id, subjects, fam.PLACES,
-                                            record_id=record_id)
+            story_id = memories.save_memory(request.form, request.files, teller_id, subjects, current_family(),
+                                            record_id=record_id, reply_to=reply_to)
         except memories.StoryError as problem:
             error = str(problem)
         else:
@@ -529,9 +638,11 @@ def add_memory():
     people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
     from_record = values.get("record")
     from_record = fam.RECORDS[from_record] | {"id": from_record} if fam.can_see_record(from_record) else None
+    reply = values.get("reply")
+    reply = fam.get_story(reply) if fam.can_see_story(reply) else None
     return render_template("add-memory.html", options=options, chosen=chosen,
                            about=about, people=people, questions=fam.questions(),
-                           error=error, form=request.form, from_record=from_record)
+                           error=error, form=request.form, from_record=from_record, reply=reply)
 
 
 @app.route("/write", methods=["GET", "POST"])
@@ -548,7 +659,7 @@ def write():
         form = request.form.to_dict()
         form["transcript"] = request.form.get("story", "")
         try:
-            story_id = memories.save_memory(form, request.files, g.viewer["id"], subjects, fam.PLACES,
+            story_id = memories.save_memory(form, request.files, g.viewer["id"], subjects, current_family(),
                                             record_id=record_id)
         except memories.StoryError as problem:
             error = str(problem)
@@ -582,7 +693,11 @@ def media(filename):
 
 @app.route("/timeline")
 def timeline():
-    return render_template("timeline.html", entries=fam.timeline())
+    entries = fam.timeline()
+    # the first marked moment, like "Where the branches meet · 1994", gets a shortcut
+    jump = next((e for e in entries if e.get("anchor")), None)
+    return render_template("timeline.html", entries=entries, title=fam.timeline_title(),
+                           sides=fam.timeline_sides(), jump=jump)
 
 
 @app.route("/map")
@@ -593,8 +708,33 @@ def family_map():
 
 @app.route("/archive")
 def archive():
-    return render_template("archive.html", items=fam.archive_items(),
+    items = fam.archive_items()
+    # like the stories page: other kinds stay on the page, hidden, so filters.js can show them again
+    kind = request.args.get("type", "")
+    kind = kind if kind in shoebox.KINDS else ""
+    for item in items:
+        item["hidden"] = bool(kind) and item["kind"] != kind
+    return render_template("archive.html", items=items, kind=kind,
                            counts=fam.archive_counts(), waiting=fam.waiting_record())
+
+
+@app.route("/archive/scan", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def scan():
+    """Add a photo, record or letter to the shoebox."""
+    family_id = current_family()
+    if not family_id:
+        abort(404)
+    error = None
+    if request.method == "POST":
+        try:
+            record_id = shoebox.add_record(family_id, request.form, request.files)
+        except shoebox.RecordError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("record", record_id=record_id))
+    return render_template("scan.html", kinds=shoebox.KINDS, error=error, form=request.form,
+                           family_name=fam.FAMILIES[family_id]["name"])
 
 
 if __name__ == "__main__":

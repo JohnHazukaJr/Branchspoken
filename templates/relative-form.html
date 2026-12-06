@@ -11,6 +11,14 @@
 {% block title %}{{ "Add a relative" if adding else "Edit " ~ person.first }} | Branch Spoken{% endblock %}
 {% block body_class %}page-write page-person-form{% endblock %}
 
+{% block scripts %}
+  {# photo check, preview and "Saving…" are shared with the story form #}
+  <script src="{{ url_for('static', filename='js/write.js') }}" defer></script>
+  {% if adding %}
+    <script src="{{ url_for('static', filename='js/relative-form.js') }}" defer></script>
+  {% endif %}
+{% endblock %}
+
 {% block tabbar %}{% endblock %}
 
 {% block content %}
@@ -52,7 +60,7 @@
           </fieldset>
 
           {% if spouse %}
-            <div class="inline-check">
+            <div class="inline-check" id="also-spouse-choice">
               <input type="checkbox" id="also-spouse" name="also_spouse" value="1"
                      {% if not form or form.also_spouse %} checked{% endif %}>
               <label for="also-spouse">If it's a child, they're {{ spouse.first }}'s child too</label>
@@ -72,6 +80,9 @@
             </div>
           {% endif %}
         {% endif %}
+
+        {# the new person's details, hidden by relative-form.js when placing someone already in the family #}
+        <div class="person-details">
 
         <div class="write-pair">
           <div>
@@ -97,7 +108,7 @@
         <div class="write-pair">
           <div>
             <label for="born">Year born</label>
-            <input type="text" id="born" name="born" inputmode="numeric" maxlength="4" placeholder="1931" value="{{ value('born', person.born) }}">
+            <input type="text" id="born" name="born" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" title="A year, like 1931" placeholder="1931" value="{{ value('born', person.born) }}">
           </div>
           <div>
             <label for="birthplace">Born in</label>
@@ -108,7 +119,7 @@
         <div class="write-pair">
           <div>
             <label for="died">Year died (if they have)</label>
-            <input type="text" id="died" name="died" inputmode="numeric" maxlength="4" value="{{ value('died', person.died) }}">
+            <input type="text" id="died" name="died" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" title="A year, like 2019" value="{{ value('died', person.died) }}">
           </div>
           <div>
             <label for="deathplace">Died in</label>
@@ -116,9 +127,12 @@
           </div>
         </div>
 
+        </div>
+
       </div>
 
       <div class="write-side">
+        <div class="person-details">
         <div>
           <label for="photo">{{ "Change photo" if person.photo else "Photo (optional)" }}</label>
           <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/gif,image/webp">
@@ -127,6 +141,7 @@
         <div>
           <label for="photo-caption">Photo caption</label>
           <input type="text" id="photo-caption" name="photo_caption" maxlength="80" placeholder="Ruth, c. 1950" value="{{ value('photo_caption', person.photo_caption) }}">
+        </div>
         </div>
 
         <button type="submit">{{ "Add to the tree" if adding else "Save changes" }}</button>

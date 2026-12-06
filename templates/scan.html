@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Add to the shoebox | Branch Spoken{% endblock %}
+{% block body_class %}page-write page-scan{% endblock %}
+
+{% block scripts %}
+  {# same photo check, preview and "Saving…" as writing a story #}
+  <script src="{{ url_for('static', filename='js/write.js') }}" defer></script>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}
+
+{% block content %}
+
+  <header>
+    <a class="back" href="{{ url_for('archive') }}">Back</a>
+  </header>
+
+  <main>
+
+    <section aria-labelledby="scan-heading">
+      <p class="eyebrow">The shoebox</p>
+      <h1 id="scan-heading">Add a photo, record or letter</h1>
+      <p class="lead">Take a picture of it, or pick one you already have. Everyone in {{ family_name }} will see it.</p>
+    </section>
+
+    <form action="{{ url_for('scan') }}" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+
+      <div class="write-main">
+
+        <div>
+          <label for="photo">Picture of it</label>
+          <input type="file" id="photo" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>
+          <p>On a phone this can open the camera. Lay it flat, in good light.</p>
+        </div>
+
+        <fieldset class="chips">
+          <legend>What is it?</legend>
+          {% for key, label in kinds.items() %}
+            <input type="radio" id="kind-{{ key }}" name="kind" value="{{ key }}"
+                   {%- if (form.kind or "photo") == key %} checked{% endif %} required>
+            <label for="kind-{{ key }}">{{ label }}</label>
+          {% endfor %}
+        </fieldset>
+
+      </div>
+
+      <div class="write-side">
+
+        <div>
+          <label for="title">Title</label>
+          <input type="text" id="title" name="title" placeholder="Wedding at St. Brigid's" value="{{ form.title }}" maxlength="120" required>
+        </div>
+
+        <div class="write-pair">
+          <div>
+            <label for="year">When?</label>
+            <input type="text" id="year" name="year" placeholder="c. 1958" value="{{ form.year }}" maxlength="40">
+          </div>
+          <div>
+            <label for="people">Who's in it?</label>
+            <input type="text" id="people" name="people" placeholder="Henry &amp; Margaret" value="{{ form.people }}" maxlength="80">
+          </div>
+        </div>
+
+        <button type="submit">Add to the shoebox</button>
+
+      </div>
+    </form>
+
+  </main>
+
+{% endblock %}

@@ -24,8 +24,14 @@
 
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
 
+      {% if reply %}
+        <p class="from-record">Your version of <strong>{{ reply.title }}</strong>
+          {%- if reply.teller %}, as {{ reply.teller.first }} told it{% endif %}. They'll be linked.</p>
+        <input type="hidden" name="reply" value="{{ reply.id }}">
+      {% endif %}
+
       {% if from_record %}
-        <p class="from-record">Drafting a story from <strong>{{ from_record.title }}, {{ from_record.year }}</strong></p>
+        <p class="from-record">Drafting a story from <strong>{{ from_record.title }}{% if from_record.year %}, {{ from_record.year }}{% endif %}</strong></p>
         <input type="hidden" name="record" value="{{ from_record.id }}">
       {% endif %}
 

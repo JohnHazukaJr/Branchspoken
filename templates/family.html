@@ -85,7 +85,19 @@
               <h3><a href="{{ url_for('relative', person_id=m.person.id) }}">{{ m.person.name }}</a></h3>
               <p>{{ m.relation }} &middot; {{ m.detail }}</p>
             </div>
-            <span class="role{% if m.role != 'pending' %} role-{{ m.role }}{% endif %}">{{ m.role|capitalize }}</span>
+            {% if is_keeper and m.role in ("editor", "storyteller") %}
+              <form class="change-role" action="{{ url_for('change_role', person_id=m.person.id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label class="visually-hidden" for="role-{{ m.person.id }}">{{ m.person.first }}'s role</label>
+                <select class="role role-{{ m.role }}" id="role-{{ m.person.id }}" name="role">
+                  <option value="editor"{% if m.role == "editor" %} selected{% endif %}>Editor</option>
+                  <option value="storyteller"{% if m.role == "storyteller" %} selected{% endif %}>Storyteller</option>
+                </select>
+                <button type="submit">Save</button>
+              </form>
+            {% else %}
+              <span class="role{% if m.role != 'pending' %} role-{{ m.role }}{% endif %}">{{ m.role|capitalize }}</span>
+            {% endif %}
             {% if m.role == "pending" and (is_keeper or m.invited_by == g.viewer.id) %}
               <form class="cancel-invite" action="{{ url_for('cancel_invite', person_id=m.person.id) }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

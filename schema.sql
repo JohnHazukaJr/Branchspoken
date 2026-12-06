@@ -55,7 +55,10 @@ CREATE TABLE users (
     person_id     TEXT UNIQUE REFERENCES people (id),
     email         TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- "Forgot password?": a hash of the emailed link's token, so the database alone can't be used to reset
+    reset_hash    TEXT,
+    reset_expires TIMESTAMPTZ
 );
 
 CREATE TABLE members (
@@ -83,8 +86,8 @@ CREATE TABLE places (
     side       TEXT NOT NULL,
     families   TEXT,
     years      TEXT,
-    map_x      INTEGER NOT NULL,                -- pin position on the map, in percent
-    map_y      INTEGER NOT NULL
+    map_x      INTEGER,                         -- pin position on the map, in percent;
+    map_y      INTEGER                          -- empty for places added from a story, not pinned yet
 );
 
 
@@ -124,7 +127,9 @@ CREATE TABLE stories (
     photo_caption TEXT,
     audio         TEXT,
     audio_length  TEXT,
-    records_note  TEXT
+    records_note  TEXT,
+    -- "Remember it differently?": the story this one is another version of
+    reply_to      TEXT REFERENCES stories (id) ON DELETE SET NULL
 );
 
 -- who a story is about; position 0 is the main person

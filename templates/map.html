@@ -16,7 +16,7 @@
       </svg>
 
       <ul class="pins">
-        {% for p in places %}
+        {% for p in places if p.x is not none %}
           <li class="pin pin-{{ 'home' if p.side == 'both' else p.side }}" style="--x: {{ p.x }}%; --y: {{ p.y }}%;">
             <a href="#{{ p.id }}">{{ p.short }}</a>
           </li>
@@ -37,7 +37,7 @@
           <li class="place-{{ 'home' if p.side == 'both' else p.side }}" id="{{ p.id }}">
             <div>
               <h2>{{ p.name }}</h2>
-              <p>{{ p.families }}{% if p.years %} &middot; {{ p.years }}{% endif %}</p>
+              <p>{{ [p.families, p.years]|select|join(" · ") or "Added from a story" }}</p>
             </div>
             {% if p.story_count %}
               <a href="{{ url_for('stories', place=p.id) }}">{{ p.story_count }} {{ "story" if p.story_count == 1 else "stories" }}</a>

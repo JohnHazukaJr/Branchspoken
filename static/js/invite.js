@@ -1,5 +1,6 @@
-// Invites (family.html)
-// "Copy link" and "Copy message" copy the field named in their data-copy.
+// Family page (family.html)
+// "Copy link" and "Copy message" copy the field named in their data-copy,
+// and a Keeper's role picker saves as soon as a new role is picked.
 
 document.querySelectorAll('[data-copy]').forEach((button) => {
   const field = document.getElementById(button.dataset.copy);
@@ -23,4 +24,10 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
       button.textContent = label;
     }, 2000);
   });
+});
+
+// the Save button is only needed without this script
+document.querySelectorAll('.change-role').forEach((form) => {
+  form.querySelector('button').hidden = true;
+  form.querySelector('select').addEventListener('change', () => form.submit());
 });

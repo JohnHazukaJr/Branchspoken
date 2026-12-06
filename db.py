@@ -89,7 +89,7 @@ def load_family_data():
         }
         # only copy the optional fields a story actually has
         for column in ["minutes", "detail", "photo", "photo_alt", "photo_caption",
-                       "audio", "audio_length", "records_note"]:
+                       "audio", "audio_length", "records_note", "reply_to"]:
             if row[column] is not None:
                 story[column] = row[column]
         stories[row["id"]] = story
@@ -99,7 +99,7 @@ def load_family_data():
         stories[row["story_id"]]["records"].append(row["record_id"])
 
     places = {}
-    for row in _rows("SELECT * FROM places ORDER BY map_x DESC"):
+    for row in _rows("SELECT * FROM places ORDER BY map_x DESC NULLS LAST, name"):
         places[row["id"]] = {
             "family": row["family_id"], "name": row["name"], "short": row["short_name"], "side": row["side"],
             "families": row["families"], "years": row["years"], "x": row["map_x"], "y": row["map_y"],

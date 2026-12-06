@@ -13,16 +13,16 @@
   <main>
 
     <figure class="record-scan">
-      {% if record.image %}
+      {% if record.image|media_exists %}
         <img src="{{ record.image|media_url }}" alt="{{ record.alt }}">
       {% endif %}
       <figcaption>{{ record.kind|capitalize }}</figcaption>
     </figure>
 
     <section aria-labelledby="record-title">
-      <p class="eyebrow">{{ record.kind|capitalize }} &middot; {{ record.year }}</p>
+      <p class="eyebrow">{{ record.kind|capitalize }}{% if record.year %} &middot; {{ record.year }}{% endif %}</p>
       <h1 id="record-title">{{ record.title }}</h1>
-      <p class="lifespan">{{ record.people }}</p>
+      {% if record.people %}<p class="lifespan">{{ record.people }}</p>{% endif %}
     </section>
 
     <section aria-labelledby="record-stories-heading">

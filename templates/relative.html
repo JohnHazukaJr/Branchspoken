@@ -14,7 +14,8 @@
     <a class="back" href="{{ url_for('tree') }}" aria-label="Back to the family tree">Back</a>
     <div class="header-actions">
       {% if can_edit %}<a class="pill" href="{{ url_for('edit_relative', person_id=person.id) }}">Edit</a>{% endif %}
-      <a class="pill" href="/relatives/{{ person.id }}/share">Share</a>
+      {# share.js shows this, there's nothing to share without it #}
+      <button class="pill" type="button" data-share hidden>Share</button>
     </div>
   </header>
 
@@ -44,10 +45,14 @@
 
       <div class="actions">
         {% if voice_minutes %}
-          <a class="button listen" href="/relatives/{{ person.id }}/listen">Listen to {{ person.pronoun }} life &middot; {{ voice_minutes }} min</a>
+          <a class="button listen" href="{{ url_for('listen', person_id=person.id) }}">Listen to {{ person.pronoun }} life &middot; {{ voice_minutes }} min</a>
         {% endif %}
         <a class="button button-outline square" href="{{ url_for('add_memory', about=person.id) }}" aria-label="Add a memory about {{ person.first }}">+</a>
       </div>
+      {% if invite %}
+        <p class="fine-print">{{ person.first }} isn't on Branch Spoken yet.
+          <a href="{{ url_for('family', name=invite.name, relationship=invite.relationship) }}#invite-heading">Invite {{ person.object }}</a></p>
+      {% endif %}
     </section>
 
     {% if family or can_add %}

@@ -40,6 +40,15 @@
             <label for="birth-year">Year you were born</label>
             <input type="number" id="birth-year" name="birth_year" min="1900" max="2026" inputmode="numeric" value="{{ form.birth_year }}">
           </div>
+
+          <div>
+            <label for="sex">Family calls you their&hellip;</label>
+            <select id="sex" name="sex">
+              <option value=""{% if not form.sex %} selected{% endif %}>Rather not say (parent, child, sibling)</option>
+              <option value="f"{% if form.sex == "f" %} selected{% endif %}>Mother, daughter, sister</option>
+              <option value="m"{% if form.sex == "m" %} selected{% endif %}>Father, son, brother</option>
+            </select>
+          </div>
         </fieldset>
 
         <fieldset>

@@ -31,8 +31,12 @@ def _clean_contact(contact):
     raise InviteError("Enter an email address or a phone number.")
 
 
-def create_invite(family_id, inviter_id, name, relationship, contact):
-    """Add someone to the tree as a pending member. Returns their person id."""
+def create_invite(family_id, inviter_id, name, relationship, contact, on_tree=()):
+    """Add someone to the tree as a pending member. Returns their person id.
+
+    If they're already drawn on the tree (on_tree), the invite is for that person,
+    so when they join they take their own place instead of arriving as a stranger.
+    """
     parts = name.split()
     if len(parts) < 2:
         raise InviteError("Enter their first and last name, so their account links up when they join.")
@@ -52,10 +56,20 @@ def create_invite(family_id, inviter_id, name, relationship, contact):
                 raise InviteError(f"{existing['first_name']} has already been invited.")
             raise InviteError(f"{existing['first_name']} is already in this tree.")
 
-        person_id = unique_id(cur, "people", first)
         cur.execute(
-            "INSERT INTO people (id, first_name, last_name, side) VALUES (%s, %s, %s, 'both')",
-            (person_id, first, last))
+            """SELECT p.id FROM people p LEFT JOIN users u ON u.person_id = p.id
+               WHERE p.id = ANY(%s) AND u.id IS NULL
+                 AND lower(p.first_name) = lower(%s) AND lower(p.last_name) = lower(%s)
+               ORDER BY p.born NULLS LAST LIMIT 1""",
+            (list(on_tree), first, last))
+        on_the_tree = cur.fetchone()
+        if on_the_tree:
+            person_id = on_the_tree["id"]
+        else:
+            person_id = unique_id(cur, "people", first)
+            cur.execute(
+                "INSERT INTO people (id, first_name, last_name, side) VALUES (%s, %s, %s, 'both')",
+                (person_id, first, last))
         cur.execute(
             """INSERT INTO members (family_id, person_id, role, position, invited_by, invited_at,
                                     invited_contact, invited_relationship)

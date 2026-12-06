@@ -20,10 +20,14 @@ VIEWER_FAMILIES = []
 VIEWER_ROLES = {}          # family_id -> the viewer's role in it
 VISIBLE = set()
 
+# each family's tree layout, worked out once per request (cleared by refresh)
+_LAYOUTS = {}
+
 
 def refresh(viewer_id=None):
     """Reload the family from the database so new stories show up right away."""
     globals().update(load_family_data())
+    _LAYOUTS.clear()
     globals()["VIEWER_ID"] = viewer_id
 
     families = []
@@ -83,10 +87,11 @@ def can_see_story(story_id):
 
 
 def can_see_media(path):
-    """True if an uploaded file belongs to a story the viewer can see."""
+    """True if an uploaded file belongs to a story, person or archive record the viewer can see."""
     return (any(path in (s.get("audio"), s.get("photo")) and can_see_story(sid)
                 for sid, s in STORIES.items())
-            or any(p.get("photo") == path and can_see(pid) for pid, p in PEOPLE.items()))
+            or any(p.get("photo") == path and can_see(pid) for pid, p in PEOPLE.items())
+            or any(r.get("image") == path and can_see_record(rid) for rid, r in RECORDS.items()))
 
 
 # ---------- People ----------
@@ -215,6 +220,17 @@ def relation(from_id, to_id):
     return ("relative", None)
 
 
+# how the invite form's choices fit the words relation() gives
+INVITE_RELATIONSHIPS = {
+    **{w: "grandparent" for w in ("grandfather", "grandmother", "grandparent",
+                                  "great-grandfather", "great-grandmother", "great-grandparent")},
+    **{w: "parent" for w in ("father", "mother", "parent")},
+    **{w: "aunt-uncle" for w in ("uncle", "aunt", "aunt or uncle")},
+    **{w: "sibling" for w in ("brother", "sister", "sibling")},
+    "cousin": "cousin",
+}
+
+
 def relation_to_viewer(person_id):
     """'Your grandmother · father's side', 'Your sister' or 'This is you'."""
     word, side = relation(VIEWER_ID, person_id)
@@ -282,6 +298,13 @@ def story_matches(story, story_type="", search=""):
     return all(word in text for word in search.lower().split())
 
 
+def other_versions(story_id):
+    """The other tellings of the same story: the first one and every "Remember it differently?" reply."""
+    first = STORIES[story_id].get("reply_to") or story_id
+    return [s for s in all_stories()
+            if s["id"] != story_id and (s["id"] == first or s.get("reply_to") == first)]
+
+
 def stories_about(*person_ids):
     wanted = set(person_ids)
     return [s for s in all_stories() if wanted & {p["id"] for p in s["subjects"]}]
@@ -318,6 +341,13 @@ def profile(person_id):
         if ids:
             family.append((label, [get_person(pid) for pid in ids]))
 
+    # someone living on the tree who isn't on Branch Spoken yet can be invited
+    invite = None
+    members_here = {m["person"] for m in MEMBERS if m["family"] in families_with(person_id)}
+    if person_id != VIEWER_ID and "died" not in PEOPLE[person_id] and person_id not in members_here:
+        word, _ = relation(VIEWER_ID, person_id)
+        invite = {"name": person["name"], "relationship": INVITE_RELATIONSHIPS.get(word, "other")}
+
     # suggest asking a living child (or the husband or wife) for a story
     ask = None
     for pid in all_children_of(person_id) + [spouse_of(person_id)]:
@@ -336,6 +366,7 @@ def profile(person_id):
         "voice_minutes": voice_minutes,
         "family": family,
         "ask": ask,
+        "invite": invite,
         "can_edit": can_edit_person(person_id),
         "can_add": can_add_relatives(person_id),
         # which "+ relative" buttons make sense for this person
@@ -349,6 +380,109 @@ def profile(person_id):
 
 
 # ---------- Family tree ----------
+#
+# Each family line starts at one person (a row in family_branches) and is drawn
+# downward through their children. Where two lines meet, because someone from one
+# line married someone from another, the couple gets their own section and their
+# children are drawn there, so nobody appears twice.
+
+def line_title(person_id):
+    """'The Millers', 'The Sullivans', 'The Holmes'."""
+    last = PEOPLE[person_id]["last"]
+    return f"The {last}es" if last.endswith(("s", "x", "z", "ch", "sh")) else f"The {last}s"
+
+
+def _descendants(person_id):
+    """A person and everyone descended from them."""
+    found, waiting = set(), [person_id]
+    while waiting:
+        pid = waiting.pop()
+        if pid not in found:
+            found.add(pid)
+            waiting.extend(all_children_of(pid))
+    return found
+
+
+def _layout(family_id):
+    """Who goes where on a family's tree, as person ids only.
+
+    Returns (branches, meets, everyone drawn). A node is {"ids": [...], "children": [...]}.
+    """
+    if family_id not in _LAYOUTS:
+        _LAYOUTS[family_id] = _work_out_layout(family_id)
+    return _LAYOUTS[family_id]
+
+
+def _work_out_layout(family_id):
+    family = FAMILIES[family_id]
+    roots = [b for b in family["branches"] if b["root"] in PEOPLE]
+    lines = {b["root"]: _descendants(b["root"]) for b in roots}
+
+    def lines_of(pid):
+        return {root for root, people in lines.items() if pid in people}
+
+    # couples whose two halves come from different lines
+    couples = []
+    if family.get("meet") and all(pid in PEOPLE for pid in family["meet"]):
+        couples.append(tuple(family["meet"]))
+    for people in lines.values():
+        for pid in people:
+            spouse = spouse_of(pid)
+            if (spouse and spouse in PEOPLE and lines_of(spouse) and not lines_of(pid) & lines_of(spouse)
+                    and {pid, spouse} not in [set(c) for c in couples]):
+                couples.append((pid, spouse))
+    # oldest generation first
+    couples.sort(key=lambda c: min(PEOPLE[p]["born"] or 9999 for p in c))
+    in_couple = {pid for c in couples for pid in c}
+    drawn = set()
+
+    def kids_of(ids):
+        """Children to draw under these people. A meeting couple's children are drawn with that couple."""
+        kids = []
+        for pid in ids:
+            for kid in all_children_of(pid):
+                parents = set(parents_of(kid))
+                belongs_elsewhere = any(parents == set(c) and set(c) != set(ids) for c in couples)
+                if kid not in kids and kid not in drawn and not belongs_elsewhere:
+                    kids.append(kid)
+        return sorted(kids, key=lambda pid: PEOPLE[pid]["born"] or 9999)
+
+    def build(pid):
+        ids = [pid]
+        spouse = spouse_of(pid)
+        if spouse and spouse in PEOPLE and spouse not in drawn and pid not in in_couple:
+            ids.append(spouse)
+        drawn.update(ids)
+        return {"ids": ids, "children": [build(kid) for kid in kids_of(ids) if kid not in drawn]}
+
+    branches = []
+    for b in roots:
+        if b["root"] not in drawn:
+            branches.append({"side": b["side"], "root_id": b["root"], "root": build(b["root"])})
+
+    meets = []
+    for couple in couples:
+        drawn.update(couple)
+        # the line each of them comes from, for "Where the Millers and Sullivans meet"
+        came_from = [min(lines_of(pid), key=list(lines).index) if lines_of(pid) else pid for pid in couple]
+        node = {"ids": list(couple), "lines": came_from, "children": []}
+        node["children"] = [build(kid) for kid in kids_of(couple) if kid not in drawn]
+        meets.append(node)
+
+    # safety net: anyone joined to the tree who didn't fit above still gets drawn
+    on_tree = set().union(*lines.values()) if lines else set()
+    on_tree |= {spouse_of(pid) for pid in on_tree if spouse_of(pid) in PEOPLE}
+    for pid in sorted(on_tree - drawn, key=lambda p: PEOPLE[p]["born"] or 9999):
+        if pid not in drawn:
+            branches.append({"side": PEOPLE[pid]["side"], "root_id": pid, "root": build(pid)})
+
+    return branches, meets, drawn
+
+
+def tree_people(family_id):
+    """Everyone drawn on a family's tree."""
+    return _layout(family_id)[2]
+
 
 def _node(person_ids):
     people = [get_person(pid) for pid in person_ids]
@@ -361,44 +495,11 @@ def _node(person_ids):
     }
 
 
-def _branch(person_id, side):
-    """A person (with their husband or wife from the same line) and everyone below them."""
-    ids = [person_id]
-    spouse = spouse_of(person_id)
-    if spouse and PEOPLE[spouse]["side"] == side:
-        ids.append(spouse)
-    node = _node(ids)
-    node["children"] = [_branch(kid, side) for kid in children_of(*ids)]
-    return node
-
-
-def _collect(node, found):
-    found.update(p["id"] for p in node["people"])
-    for child in node.get("children", []):
-        _collect(child, found)
-    return found
-
-
-def _people_below(person_id, side, found):
-    ids = [person_id]
-    spouse = spouse_of(person_id)
-    if spouse and PEOPLE[spouse]["side"] == side:
-        ids.append(spouse)
-    found.update(ids)
-    for kid in children_of(*ids):
-        _people_below(kid, side, found)
-
-
-def tree_people(family_id):
-    """Everyone drawn on a family's tree."""
-    family = FAMILIES[family_id]
-    found = set()
-    for branch in family["branches"]:
-        _people_below(branch["root"], branch["side"], found)
-    if family.get("meet"):
-        found.update(family["meet"])
-        found.update(children_of(*family["meet"]))
-    return found
+def _decorate(node):
+    """Fill a layout node in with names, years and story counts for the page."""
+    full = _node(node["ids"])
+    full["children"] = [_decorate(child) for child in node["children"]]
+    return full
 
 
 def family_tree(family_id):
@@ -406,28 +507,29 @@ def family_tree(family_id):
     if not family:
         return None
 
-    branches = []
-    people = set()
-    for branch in family["branches"]:
-        root = _branch(branch["root"], branch["side"])
-        branches.append({"side": branch["side"], "title": branch["title"], "root": root})
-        _collect(root, people)
+    branches, meets, people = _layout(family_id)
+    married = family.get("married")
+    meet_couple = set(family.get("meet") or [])
 
-    meet = None
-    if family.get("meet"):
-        couple = _node(family["meet"])
-        couple["years"] = f"married {family['married']}"
-        couple["children"] = [_node([kid]) for kid in children_of(*family["meet"])]
-        meet = {"couple": couple, "married": family["married"]}
-        _collect(couple, people)
+    sections = []
+    for b in branches:
+        sections.append({"side": b["side"], "title": line_title(b["root_id"]), "root": _decorate(b["root"])})
+
+    joins = []
+    for m in meets:
+        couple = _decorate(m)
+        if set(m["ids"]) == meet_couple and married:
+            couple["years"] = f"married {married}"
+        lines = " and ".join(dict.fromkeys(line_title(pid).removeprefix("The ") for pid in m["lines"]))
+        joins.append({"couple": couple, "title": f"Where the {lines} meet"})
 
     stories = [s for s in all_stories() if people & {p["id"] for p in s["subjects"]}]
 
     return {
         "id": family_id,
         "name": family["name"],
-        "branches": branches,
-        "meet": meet,
+        "branches": sections,
+        "meets": joins,
         "people_count": len(people),
         "story_count": len(stories),
         "latest": stories[:3],
@@ -459,6 +561,25 @@ def timeline():
 
     # births and events in the same year: keep births first
     return sorted(entries, key=lambda e: (e["year"], "url_person" not in e))
+
+
+def timeline_sides():
+    """The two family lines the timeline puts in columns, like [("sullivan", "Sullivan"), ("miller", "Miller")],
+    or [] when everyone shares the middle (a family that hasn't split into lines)."""
+    sides = {}
+    for pid in VISIBLE:
+        side = PEOPLE[pid]["side"]
+        if side != "both":
+            sides.setdefault(side, []).append(PEOPLE[pid]["last"])
+    if len(sides) != 2:
+        return []
+    # the left column is the line drawn second on the tree, as in the original design
+    named = [(side, max(set(names), key=names.count)) for side, names in sides.items()]
+    return sorted(named, key=lambda s: s[0], reverse=True)
+
+
+def timeline_title():
+    return "Two branches, one century" if timeline_sides() else "Your family through the years"
 
 
 # ---------- Map ----------

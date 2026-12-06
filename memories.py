@@ -1,14 +1,17 @@
 """Saving new stories from the recorder."""
 
+import os
 import re
 import secrets
 from datetime import date
 from pathlib import Path
 
+from accounts import unique_id
 from db import get_db
 
-# uploads live outside static/ so they're only served to the family (see /media in app.py)
-UPLOAD_DIR = Path(__file__).with_name("uploads")
+# uploads live outside static/ so they're only served to the family (see /media in app.py).
+# Online, set UPLOAD_DIR to a disk that survives restarts, like a Render persistent disk.
+UPLOAD_DIR = Path(os.environ.get("UPLOAD_DIR") or Path(__file__).with_name("uploads"))
 
 
 class StoryError(Exception):
@@ -56,7 +59,7 @@ def save_upload(file, expected):
             raise StoryError("That recording isn't an audio file we can play. Try MP3, M4A, WAV, OGG or WebM.")
         raise StoryError("That photo isn't an image we can show. Try JPG, PNG, GIF or WebP.")
 
-    UPLOAD_DIR.mkdir(exist_ok=True)
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     name = f"{secrets.token_urlsafe(16)}.{extension}"
     file.save(UPLOAD_DIR / name)
     return f"uploads/{name}"
@@ -88,15 +91,28 @@ def _excerpt(paragraphs):
     return first if len(first) <= 160 else first[:157].rstrip() + "..."
 
 
-def _match_place(places, typed):
-    """'Boston' or 'Boston, Massachusetts' finds the Boston pin on the map."""
-    typed = typed.strip().lower()
-    if not typed:
+def _place_for(cur, family_id, typed, subjects, year):
+    """The family's place for what was typed in "Where?". 'Boston' or 'Boston, Massachusetts'
+    finds the Boston pin. Somewhere new is added to the family's places, without a pin yet."""
+    typed = " ".join(typed.split())[:80]
+    if not typed or not family_id:
         return None
-    for place_id, place in places.items():
-        if typed in (place["name"].lower(), place["short"].lower()) or typed.startswith(place["short"].lower()):
-            return place_id
-    return None
+    cur.execute("SELECT id, name, short_name FROM places WHERE family_id = %s", (family_id,))
+    for place in cur.fetchall():
+        name, short = place["name"].lower(), place["short_name"].lower()
+        if typed.lower() in (name, short) or typed.lower().startswith(short):
+            return place["id"]
+
+    # the same color as the family line of the person it's about
+    cur.execute("SELECT side FROM people WHERE id = %s", (subjects[0],))
+    person = cur.fetchone()
+    place_id = unique_id(cur, "places", typed)
+    cur.execute(
+        """INSERT INTO places (id, family_id, name, short_name, side, years)
+           VALUES (%s, %s, %s, %s, %s, %s)""",
+        (place_id, family_id, typed, typed.split(",")[0].strip()[:40] or typed[:40],
+         person["side"] if person else "both", str(year) if year else None))
+    return place_id
 
 
 def _length(seconds):
@@ -106,10 +122,11 @@ def _length(seconds):
     return f"{minutes} min" if minutes else f"{seconds} sec"
 
 
-def save_memory(form, files, teller_id, subjects, places, record_id=None):
+def save_memory(form, files, teller_id, subjects, family_id, record_id=None, reply_to=None):
     """Create a story from the recorder form. Returns the new story's id.
 
-    teller_id and subjects must already be checked as people the viewer can see.
+    teller_id and subjects must already be checked as people the viewer can see,
+    and family_id is the tree it's added in, for finding or adding its place.
     """
     title = form.get("title", "").strip()[:120]
     paragraphs = _paragraphs(form.get("transcript", ""))
@@ -126,8 +143,9 @@ def save_memory(form, files, teller_id, subjects, places, record_id=None):
     story_type = "voice" if audio else "photo" if photo and not paragraphs else "text"
     when = form.get("when", "").strip()[:60]
     year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
+    year_number = int(year.group(1)) if year else None
 
-    seconds = int(form["duration"]) if form.get("duration", "").isdigit() else 0
+    seconds =int(form["duration"]) if form.get("duration", "").isdigit() else 0
     if not paragraphs:
         paragraphs = ["No transcript yet."] if audio else [title]
 
@@ -136,15 +154,15 @@ def save_memory(form, files, teller_id, subjects, places, record_id=None):
         story_id = _unique_story_id(cur, title)
         cur.execute(
             """INSERT INTO stories (id, title, type, teller_id, era, year, minutes, place_id, added,
-                                    excerpt, body, photo, photo_alt, photo_caption, audio, audio_length)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (story_id, title, story_type, teller_id, when or None,
-             int(year.group(1)) if year else None,
+                                    excerpt, body, photo, photo_alt, photo_caption, audio, audio_length,
+                                    reply_to)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (story_id, title, story_type, teller_id, when or None, year_number,
              max(1, round(seconds / 60)) if audio and seconds else None,
-             _match_place(places, form.get("place", "")), date.today(),
+             _place_for(cur, family_id, form.get("place", ""), subjects, year_number), date.today(),
              _excerpt(paragraphs), "\n\n".join(paragraphs),
              photo, title if photo else None, title if photo else None,
-             audio, _length(seconds) if audio and seconds else None))
+             audio, _length(seconds) if audio and seconds else None, reply_to))
         for position, person_id in enumerate(subjects):
             cur.execute(
                 "INSERT INTO story_subjects (story_id, person_id, position) VALUES (%s, %s, %s)",
@@ -160,18 +178,19 @@ def save_memory(form, files, teller_id, subjects, places, record_id=None):
 # ---------- Editing and deleting ----------
 
 def remove_upload(cur, path):
-    """Delete an uploaded file once no story or person uses it any more."""
+    """Delete an uploaded file once no story, person or archive record uses it any more."""
     if not path or not path.startswith("uploads/"):
         return
     cur.execute(
         """SELECT EXISTS (SELECT 1 FROM stories WHERE audio = %(p)s OR photo = %(p)s)
-               OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s) AS used""",
+               OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s)
+               OR EXISTS (SELECT 1 FROM records WHERE image = %(p)s) AS used""",
         {"p": path})
     if not cur.fetchone()["used"]:
         (UPLOAD_DIR / path.removeprefix("uploads/")).unlink(missing_ok=True)
 
 
-def update_story(story_id, form, files, subjects, places):
+def update_story(story_id, form, files, subjects, family_id):
     """Save changes to a story. The recording and who told it stay the same."""
     title = form.get("title", "").strip()[:120]
     paragraphs = _paragraphs(form.get("transcript", ""))
@@ -185,6 +204,7 @@ def update_story(story_id, form, files, subjects, places):
     new_photo = save_upload(files.get("photo"), "image")
     when = form.get("when", "").strip()[:60]
     year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
+    year_number = int(year.group(1)) if year else None
 
     conn = get_db()
     with conn.cursor() as cur:
@@ -193,8 +213,9 @@ def update_story(story_id, form, files, subjects, places):
         cur.execute(
             """UPDATE stories SET title = %s, era = %s, year = %s, place_id = %s, excerpt = %s, body = %s
                WHERE id = %s""",
-            (title, when or None, int(year.group(1)) if year else None,
-             _match_place(places, form.get("place", "")), _excerpt(paragraphs), "\n\n".join(paragraphs),
+            (title, when or None, year_number,
+             _place_for(cur, family_id, form.get("place", ""), subjects, year_number),
+             _excerpt(paragraphs), "\n\n".join(paragraphs),
              story_id))
         if new_photo:
             cur.execute("UPDATE stories SET photo = %s, photo_alt = %s, photo_caption = %s WHERE id = %s",

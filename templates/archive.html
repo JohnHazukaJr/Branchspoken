@@ -16,27 +16,29 @@
         <p class="eyebrow">Archive</p>
         <h1>The shoebox</h1>
       </div>
-      <a class="button button-small" href="/archive/scan">Scan</a>
+      <a class="button button-small" href="{{ url_for('scan') }}">Scan</a>
     </header>
 
     <nav class="filters" aria-label="Filter the archive">
-      <a href="{{ url_for('archive') }}" aria-current="page">All &middot; {{ items|length }}</a>
-      {% for kind, label in [("photo", "Photos"), ("record", "Records"), ("letter", "Letters"), ("document", "Documents")] %}
-        {% if counts[kind] %}
-          <a href="{{ url_for('archive', type=kind) }}">{{ label }} &middot; {{ counts[kind] }}</a>
+      <a href="{{ url_for('archive') }}"{% if not kind %} aria-current="page"{% endif %}>All &middot; {{ items|length }}</a>
+      {% for key, label in [("photo", "Photos"), ("record", "Records"), ("letter", "Letters"), ("document", "Documents")] %}
+        {% if counts[key] %}
+          <a href="{{ url_for('archive', type=key) }}"{% if kind == key %} aria-current="page"{% endif %}>{{ label }} &middot; {{ counts[key] }}</a>
         {% endif %}
       {% endfor %}
     </nav>
 
     <ul class="archive-grid">
       {% for item in items %}
-        <li>
+        <li{% if item.hidden %} hidden{% endif %}>
           <figure>
-            <img src="{{ item.image|media_url }}" alt="{{ item.alt }}">
+            {% if item.image|media_exists %}
+              <img src="{{ item.image|media_url }}" alt="{{ item.alt }}">
+            {% endif %}
             <figcaption>{{ item.kind|capitalize }}</figcaption>
           </figure>
           <h2><a href="{{ url_for('record', record_id=item.id) }}">{{ item.title }}</a></h2>
-          <p>{{ item.year }} &middot; {{ item.people }}</p>
+          <p>{{ [item.year, item.people]|select|join(" · ") }}</p>
         </li>
       {% endfor %}
     </ul>

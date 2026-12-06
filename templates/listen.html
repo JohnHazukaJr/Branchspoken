@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "partials/stories.html" import byline %}
+
+{% block title %}Listen to {{ person.first }} | Branch Spoken{% endblock %}
+{% block body_class %}page-listen{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/listen.js') }}" defer></script>
+{% endblock %}
+
+{% block content %}
+
+  <header>
+    <a class="back" href="{{ url_for('relative', person_id=person.id) }}" aria-label="Back to {{ person.first }}'s page">Back</a>
+  </header>
+
+  <main>
+
+    <header class="page-head">
+      <p class="eyebrow">Listen</p>
+      <h1>{{ person.first }}&rsquo;s life, in {{ person.pronoun }} family&rsquo;s voices</h1>
+      <p class="meta">{{ stories|length }} {{ "recording" if stories|length == 1 else "recordings" }}
+        {%- if minutes %} &middot; {{ minutes }} min{% endif %} &middot; oldest first.
+        Each one plays after the last.</p>
+    </header>
+
+    <ol class="listen-list">
+      {% for s in stories %}
+        <li>
+          <section class="player" aria-labelledby="listen-{{ s.id }}">
+            <p class="eyebrow">{{ byline(s) }}{% if s.era %} &middot; {{ s.era }}{% endif %}</p>
+            <h2 id="listen-{{ s.id }}"><a href="{{ url_for('story', story_id=s.id) }}">{{ s.title }}</a></h2>
+            {% if s.audio|media_exists %}
+              <audio controls preload="none" src="{{ s.audio|media_url }}">
+                Your browser can't play this recording.
+              </audio>
+            {% elif s.audio %}
+              <p class="missing-media">The recording for this story is missing. <a href="{{ url_for('story', story_id=s.id) }}">Read it instead</a>.</p>
+            {% else %}
+              <p class="missing-media">Only the words were saved for this one. <a href="{{ url_for('story', story_id=s.id) }}">Read it</a>.</p>
+            {% endif %}
+          </section>
+        </li>
+      {% endfor %}
+    </ol>
+
+  </main>
+
+{% endblock %}

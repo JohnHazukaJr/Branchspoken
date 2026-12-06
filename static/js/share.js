@@ -1,11 +1,10 @@
 // Share a relative's page (relative.html)
 // Uses the phone's share sheet when there is one, otherwise copies the link.
 
-const shareLink = document.querySelector('.pill');
+const shareButton = document.querySelector('[data-share]');
+shareButton.hidden = false;
 
-shareLink.addEventListener('click', async (event) => {
-  event.preventDefault();
-
+shareButton.addEventListener('click', async () => {
   const name = document.querySelector('h1').textContent;
   const page = { title: `${name} | Branch Spoken`, url: window.location.href };
 
@@ -20,12 +19,12 @@ shareLink.addEventListener('click', async (event) => {
 
   try {
     await navigator.clipboard.writeText(page.url);
-    shareLink.textContent = 'Link copied';
+    shareButton.textContent = 'Link copied';
   } catch (error) {
-    shareLink.textContent = "Couldn't copy";
+    shareButton.textContent = "Couldn't copy";
   }
 
   setTimeout(() => {
-    shareLink.textContent = 'Share';
+    shareButton.textContent = 'Share';
   }, 2000);
 });

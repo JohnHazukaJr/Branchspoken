@@ -36,6 +36,16 @@
         {%- if invite.inviter %}{{ invite.inviter.name }} invited you to {{ invite.family.name }}{% else %}Join {{ invite.family.name }}{% endif -%}
       </h2>
       <p class="meta">{{ invite.people_count }} people &middot; {{ invite.story_count }} stories</p>
+      {% if g.viewer %}
+      <p>You'll keep your account and your own tree{% if g.families %}, and can switch between them from the tree page{% endif %}.
+        If they added you under the name {{ g.viewer.name }}, you'll take that spot on their tree.</p>
+
+      <form method="post" aria-label="Join with your account">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="code" value="{{ invite.family.invite_code }}">
+        <button type="submit">Join {{ invite.family.name }} as {{ g.viewer.name }}</button>
+      </form>
+      {% else %}
       <p>If someone already added you to the tree, use the same name they did so your stories stay linked to you.</p>
 
       <form method="post" aria-label="Create your account">
@@ -53,6 +63,15 @@
         </div>
 
         <div>
+          <label for="sex">Family calls you their&hellip;</label>
+          <select id="sex" name="sex">
+            <option value=""{% if not form.sex %} selected{% endif %}>Rather not say (parent, child, sibling)</option>
+            <option value="f"{% if form.sex == "f" %} selected{% endif %}>Mother, daughter, sister</option>
+            <option value="m"{% if form.sex == "m" %} selected{% endif %}>Father, son, brother</option>
+          </select>
+        </div>
+
+        <div>
           <label for="email">Email</label>
           <input type="email" id="email" name="email" autocomplete="email" value="{{ form.email }}" required>
         </div>
@@ -65,12 +84,16 @@
 
         <button type="submit">Join {{ invite.family.name }}</button>
       </form>
+      {% endif %}
 
       <p class="fine-print">Wrong tree? <a href="{{ url_for('join') }}">Use a different code</a></p>
     </section>
     {% endif %}
 
-    <p class="fine-print">Already have an account? <a href="{{ url_for('login') }}">Sign in</a></p>
+    {% if not g.viewer %}
+      {# signing in brings them back here with the code, to join with the account they have #}
+      <p class="fine-print">Already have an account? <a href="{{ url_for('login', next=url_for('join', code=code) if code else none) }}">Sign in</a></p>
+    {% endif %}
 
   </main>
 

@@ -148,10 +148,21 @@ def add_relative(anchor_id, relation, form, files, family_id, existing_id=None, 
                 if all(row["spouse_id"] is None for row in cur.fetchall()):
                     cur.execute("UPDATE people SET spouse_id = %s WHERE id = %s", (person_id, other))
                     cur.execute("UPDATE people SET spouse_id = %s WHERE id = %s", (other, person_id))
-            # if the tree starts at this person, start it at the new parent instead
+            # if a family line starts at this person, start it at the new parent instead
             cur.execute(
                 "UPDATE family_branches SET root_id = %s WHERE family_id = %s AND root_id = %s",
                 (person_id, family_id, anchor_id))
+            # their first parent on the tree, and no line reached them from above
+            # (like someone who married in): the new parent starts a line of their own
+            if cur.rowcount == 0 and not anchor_parents:
+                cur.execute(
+                    "SELECT first_name, last_name FROM people WHERE id = %s", (person_id,))
+                new = cur.fetchone()
+                cur.execute(
+                    """INSERT INTO family_branches (family_id, position, side, title, root_id)
+                       SELECT %s, COALESCE(MAX(position), -1) + 1, %s, %s, %s
+                       FROM family_branches WHERE family_id = %s""",
+                    (family_id, anchor["side"], f"The {new['last_name']}s", person_id, family_id))
 
         elif relation == "child":
             _link_parent(cur, person_id, anchor_id)

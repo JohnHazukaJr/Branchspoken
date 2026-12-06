@@ -3,6 +3,10 @@
 {% block title %}{{ "Edit story" if editing else "Write a story" }} | Branch Spoken{% endblock %}
 {% block body_class %}page-write{% endblock %}
 
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/write.js') }}" defer></script>
+{% endblock %}
+
 {% block tabbar %}{% endblock %}
 
 {% block content %}
@@ -35,7 +39,7 @@
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
 
       {% if from_record %}
-        <p class="from-record">Writing about <strong>{{ from_record.title }}, {{ from_record.year }}</strong>.
+        <p class="from-record">Writing about <strong>{{ from_record.title }}{% if from_record.year %}, {{ from_record.year }}{% endif %}</strong>.
           It will be linked to the {{ from_record.kind }}.</p>
         <input type="hidden" name="record" value="{{ from_record.id }}">
       {% endif %}
