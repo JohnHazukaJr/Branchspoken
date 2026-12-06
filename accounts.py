@@ -3,6 +3,7 @@
 import hashlib
 import re
 import secrets
+from datetime import date
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -21,6 +22,17 @@ def find_user(email):
     with get_db().cursor() as cur:
         cur.execute("SELECT * FROM users WHERE lower(email) = lower(%s)", (email.strip(),))
         return cur.fetchone()
+
+
+def get_user(user_id):
+    with get_db().cursor() as cur:
+        cur.execute("SELECT * FROM users WHERE id = %s", (user_id,))
+        return cur.fetchone()
+
+
+def session_key(user):
+    """Changes whenever the password does, so other devices get signed out."""
+    return hashlib.sha256(user["password_hash"].encode()).hexdigest()[:16]
 
 
 def check_login(email, password):
@@ -226,6 +238,8 @@ def sign_up(first, last, born, email, password, tree_name, sex=None):
         raise AccountError("Enter your first and last name.")
     if not tree_name.strip():
         raise AccountError("Give your tree a name.")
+    if born is not None and not 1900 <= born <= date.today().year:
+        raise AccountError("Check the year you were born.")
     _check_new_account(email, password)
 
     conn = get_db()
@@ -376,3 +390,139 @@ def join_with_account(person_id, code):
     conn.commit()
     return family["id"]
 
+
+
+# ---------- Account settings ----------
+
+def _check_password(user, password):
+    if not user or not check_password_hash(user["password_hash"], password):
+        raise AccountError("That password isn't right.")
+
+
+def change_email(user_id, password, new_email):
+    user = get_user(user_id)
+    _check_password(user, password)
+    new_email = new_email.strip().lower()
+    if "@" not in new_email:
+        raise AccountError("Enter an email address.")
+    other = find_user(new_email)
+    if other and other["id"] != user_id:
+        raise AccountError("There's already an account with that email.")
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("UPDATE users SET email = %s WHERE id = %s", (new_email, user_id))
+    conn.commit()
+
+
+def change_password(user_id, current, new):
+    """Returns the updated user, whose new session key signs out other devices."""
+    user = get_user(user_id)
+    _check_password(user, current)
+    if len(new) < MIN_PASSWORD_LENGTH:
+        raise AccountError(f"Use a password with at least {MIN_PASSWORD_LENGTH} characters.")
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute(
+            """UPDATE users SET password_hash = %s, reset_hash = NULL, reset_expires = NULL
+               WHERE id = %s""",
+            (generate_password_hash(new), user_id))
+    conn.commit()
+    return get_user(user_id)
+
+
+def my_families(person_id):
+    """The trees someone belongs to, their role, and whether anyone else there has an account."""
+    with get_db().cursor() as cur:
+        cur.execute(
+            """SELECT m.family_id, f.name, m.role,
+                      EXISTS (SELECT 1 FROM members o JOIN users u ON u.person_id = o.person_id
+                              WHERE o.family_id = m.family_id AND o.person_id <> m.person_id
+                                AND o.role <> 'pending') AS others
+               FROM members m JOIN families f ON f.id = m.family_id
+               WHERE m.person_id = %s AND m.role <> 'pending'
+               ORDER BY m.role = 'keeper' DESC, f.name""",
+            (person_id,))
+        return cur.fetchall()
+
+
+def keeper_candidates(family_id, keeper_id):
+    """Members with their own account who could take over as Keeper."""
+    with get_db().cursor() as cur:
+        cur.execute(
+            """SELECT p.id, p.first_name, p.last_name FROM members m
+               JOIN people p ON p.id = m.person_id JOIN users u ON u.person_id = p.id
+               WHERE m.family_id = %s AND m.person_id <> %s AND m.role IN ('editor', 'storyteller')
+               ORDER BY p.first_name""",
+            (family_id, keeper_id))
+        return cur.fetchall()
+
+
+def hand_over(family_id, keeper_id, new_keeper_id):
+    """Make someone else the Keeper. The old Keeper becomes an Editor."""
+    if new_keeper_id not in [p["id"] for p in keeper_candidates(family_id, keeper_id)]:
+        raise AccountError("Choose someone in the tree who has their own account.")
+    if role_in(keeper_id, family_id) != "keeper":
+        raise AccountError("Only the Keeper can hand the tree over.")
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("UPDATE members SET role = 'keeper', note = NULL WHERE family_id = %s AND person_id = %s",
+                    (family_id, new_keeper_id))
+        cur.execute("UPDATE members SET role = 'editor', note = NULL WHERE family_id = %s AND person_id = %s",
+                    (family_id, keeper_id))
+    conn.commit()
+
+
+def leave_family(person_id, family_id):
+    """Stop being a member of a tree. They stay on it as a relative, just without access."""
+    role = role_in(person_id, family_id)
+    if role is None or role == "pending":
+        raise AccountError("You're not in that tree.")
+    if role == "keeper":
+        raise AccountError("You're the Keeper. Hand the tree over to someone before you leave.")
+    if len(families_of(person_id)) <= 1:
+        raise AccountError("This is your only tree. To leave it, delete your account instead.")
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM members WHERE family_id = %s AND person_id = %s", (family_id, person_id))
+    conn.commit()
+
+
+def delete_account(user_id, password, families, people):
+    """Delete an account. families are the trees going with it (ones nobody else has an account in)
+    and people are those only in those trees. Everyone else's trees are left as they are."""
+    from memories import delete_story_with, remove_upload   # memories imports this module
+
+    user = get_user(user_id)
+    _check_password(user, password)
+    families, people = list(families), list(people)
+
+    conn = get_db()
+    with conn.cursor() as cur:
+        # stories only about people who are going
+        cur.execute(
+            """SELECT s.id FROM stories s
+               WHERE EXISTS (SELECT 1 FROM story_subjects WHERE story_id = s.id)
+                 AND NOT EXISTS (SELECT 1 FROM story_subjects
+                                 WHERE story_id = s.id AND NOT (person_id = ANY(%s)))""",
+            (people,))
+        for story in cur.fetchall():
+            delete_story_with(cur, story["id"])
+        cur.execute("UPDATE stories SET teller_id = NULL WHERE teller_id = ANY(%s)", (people,))
+        cur.execute(
+            "UPDATE stories SET place_id = NULL WHERE place_id IN (SELECT id FROM places WHERE family_id = ANY(%s))",
+            (families,))
+
+        cur.execute("SELECT photo FROM people WHERE id = ANY(%s) AND photo IS NOT NULL", (people,))
+        files = [row["photo"] for row in cur.fetchall()]
+        cur.execute("SELECT image FROM records WHERE family_id = ANY(%s) AND image IS NOT NULL", (families,))
+        files += [row["image"] for row in cur.fetchall()]
+
+        cur.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        cur.execute("DELETE FROM members WHERE person_id = %s", (user["person_id"],))
+        cur.execute("UPDATE people SET spouse_id = NULL WHERE spouse_id = ANY(%s)", (people,))
+        # places, records, journeys, events, lines and members go with each tree
+        cur.execute("DELETE FROM families WHERE id = ANY(%s)", (families,))
+        cur.execute("DELETE FROM people WHERE id = ANY(%s)", (people,))
+        for path in files:
+            remove_upload(cur, path)
+    conn.commit()

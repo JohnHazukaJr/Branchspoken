@@ -1,10 +1,11 @@
 import os
 import re
-from datetime import timedelta
+import threading
+from datetime import date, timedelta
 from pathlib import Path
 
 from flask import (Flask, abort, g, redirect, render_template, request,
-                   send_from_directory, session, url_for)
+                   send_file, send_from_directory, session, url_for)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFError, CSRFProtect
@@ -15,6 +16,7 @@ import accounts
 import mail
 import archive as shoebox
 import db
+import export
 import family as fam
 import invites
 import memories
@@ -38,6 +40,11 @@ app.config.update(
     MAX_CONTENT_LENGTH=25 * 1024 * 1024,             # biggest upload: 25 MB
 )
 db.init_app(app)
+
+# online, recordings and photos saved inside the app's own folder are lost on the next deploy
+if app.config["SESSION_COOKIE_SECURE"] and not os.environ.get("UPLOAD_DIR"):
+    app.logger.warning("UPLOAD_DIR isn't set, so uploads are saved in %s and won't survive a redeploy. "
+                       "Point it at a persistent disk.", memories.UPLOAD_DIR)
 
 # behind a host like Render, trust its proxy for the visitor's address and https,
 # so rate limits count each visitor separately and emailed links start with https://
@@ -112,6 +119,15 @@ def too_big(error):
     return render_template("error.html", title="That file is too big",
                            message="Files can be up to 25 MB."), 413
 
+
+@app.errorhandler(500)
+def server_error(error):
+    # Flask has already logged the details for whoever runs the site
+    return render_template("error.html", title="Something went wrong",
+                           message="That didn't work on our end. Nothing you did caused it. "
+                                   "Try again in a moment."), 500
+
+
 # pages you can see without signing in
 PUBLIC_PAGES = {"welcome", "login", "signup", "join", "forgot_password", "reset_password", "static"}
 
@@ -124,6 +140,7 @@ def sign_in(user_id, person_id, family_id, remember=False):
     session["user_id"] = user_id
     session["person_id"] = person_id
     session["family_id"] = family_id
+    session["key"] = accounts.session_key(accounts.get_user(user_id))
 
 
 def safe_next(target):
@@ -133,10 +150,25 @@ def safe_next(target):
     return url_for("tree")
 
 
+# family.py keeps the family being shown in module variables, so one request at a time
+# uses them. gunicorn.conf.py runs one thread per worker anyway; this makes sure of it.
+_FAMILY_LOCK = threading.Lock()
+
+
 @app.before_request
 def load_viewer():
     if request.endpoint == "static":
         return None
+
+    _FAMILY_LOCK.acquire()
+    g.holds_family_lock = True
+
+    # signed out if the account was deleted, or its password changed on another device
+    if "user_id" in session:
+        user = accounts.get_user(session["user_id"])
+        if (not user or user["person_id"] != session.get("person_id")
+                or session.get("key") != accounts.session_key(user)):
+            session.clear()
 
     fam.refresh(session.get("person_id"))
 
@@ -153,6 +185,12 @@ def load_viewer():
     return None
 
 
+@app.teardown_request
+def release_family_lock(error=None):
+    if g.pop("holds_family_lock", False):
+        _FAMILY_LOCK.release()
+
+
 def current_family():
     """The tree being looked at, as long as the viewer belongs to it."""
     family_id = session.get("family_id")
@@ -160,6 +198,9 @@ def current_family():
         family_id = g.families[0] if g.families else None
         session["family_id"] = family_id
     return family_id
+
+
+app.jinja_env.globals["this_year"] = lambda: date.today().year
 
 
 @app.template_filter("media_url")
@@ -501,6 +542,70 @@ def change_role(person_id):
     if not accounts.change_role(family_id, person_id, request.form.get("role", "")):
         abort(404)
     return redirect(url_for("family") + "#members-heading")
+
+
+@app.route("/account", methods=["GET", "POST"])
+@limiter.limit("20 per hour", methods=["POST"])
+def account():
+    """Email, password, leaving or handing over a tree, and deleting the account."""
+    user_id, me = session["user_id"], g.viewer["id"]
+    error = message = None
+    action = request.form.get("action")
+
+    try:
+        if action == "email":
+            accounts.change_email(user_id, request.form.get("password", ""), request.form.get("email", ""))
+            message = "Your email is updated."
+        elif action == "password":
+            user = accounts.change_password(user_id, request.form.get("current", ""), request.form.get("new", ""))
+            session["key"] = accounts.session_key(user)   # stay signed in here, other devices are signed out
+            message = "Your password is changed. Any other devices you were signed in on have been signed out."
+        elif action == "leave":
+            family_id = request.form.get("family", "")
+            name = fam.FAMILIES.get(family_id, {}).get("name", "that tree")
+            accounts.leave_family(me, family_id)
+            if session.get("family_id") == family_id:
+                session.pop("family_id")
+            message = f"You've left {name}."
+        elif action == "hand_over":
+            family_id = request.form.get("family", "")
+            accounts.hand_over(family_id, me, request.form.get("to", ""))
+            message = f"{fam.FAMILIES[family_id]['name']} has a new Keeper. You're an Editor there now."
+        elif action == "delete":
+            if "confirm" not in request.form:
+                raise accounts.AccountError("Tick the box to confirm you want to delete everything listed.")
+            mine = accounts.my_families(me)
+            blocked = [f["name"] for f in mine if f["role"] == "keeper" and f["others"]]
+            if blocked:
+                raise accounts.AccountError(f"Hand {', '.join(blocked)} over to someone first, so it stays with your family.")
+            going = [f["family_id"] for f in mine if f["role"] == "keeper"]
+            accounts.delete_account(user_id, request.form.get("password", ""), going,
+                                    fam.people_only_in(going, leaving=me))
+            session.clear()
+            return render_template("error.html", title="Your account is deleted",
+                                   message="Everything that was only yours is gone. Thank you for the stories.")
+    except accounts.AccountError as problem:
+        error = str(problem)
+
+    user = accounts.get_user(user_id)
+    mine = accounts.my_families(me)
+    for f in mine:
+        f["candidates"] = accounts.keeper_candidates(f["family_id"], me) if f["role"] == "keeper" else []
+    going = [f for f in mine if f["role"] == "keeper" and not f["others"]]
+    return render_template("account.html", user=user, families=mine, going=going,
+                           error=error, message=message, action=action)
+
+
+@app.route("/family/download")
+@limiter.limit("10 per hour")
+def download_family():
+    """The whole tree as a zip, so a family always has its own copy."""
+    family_id = current_family()
+    if not family_id:
+        abort(404)
+    name = fam.FAMILIES[family_id]["name"]
+    return send_file(export.family_zip(family_id), mimetype="application/zip", as_attachment=True,
+                     download_name=f"{export._slug(name)}-{date.today().isoformat()}.zip")
 
 
 @app.route("/family/new-invite-code", methods=["POST"])

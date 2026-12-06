@@ -1,0 +1,13 @@
+{
+  "name": "Branch Spoken",
+  "short_name": "Branch Spoken",
+  "description": "Your family's stories, told in their own voices.",
+  "start_url": "/tree",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4efe6",
+  "theme_color": "#f4efe6",
+  "icons": [
+    {"src": "/static/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}
+  ]
+}

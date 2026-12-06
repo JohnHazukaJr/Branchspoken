@@ -28,6 +28,7 @@ def refresh(viewer_id=None):
     """Reload the family from the database so new stories show up right away."""
     globals().update(load_family_data())
     _LAYOUTS.clear()
+    _ANCESTORS.clear()
     globals()["VIEWER_ID"] = viewer_id
 
     families = []
@@ -143,17 +144,22 @@ WORDS = {
     "parent": ("father", "mother", "parent"),
     "child": ("son", "daughter", "child"),
     "sibling": ("brother", "sister", "sibling"),
-    "grandparent": ("grandfather", "grandmother", "grandparent"),
-    "great-grandparent": ("great-grandfather", "great-grandmother", "great-grandparent"),
-    "grandchild": ("grandson", "granddaughter", "grandchild"),
+    "half-sibling": ("half-brother", "half-sister", "half-sibling"),
     "aunt-uncle": ("uncle", "aunt", "aunt or uncle"),
-    "great-aunt-uncle": ("great-uncle", "great-aunt", "great-aunt or uncle"),
     "niece-nephew": ("nephew", "niece", "niece or nephew"),
-    "cousin": ("cousin", "cousin", "cousin"),
+    "step-parent": ("stepfather", "stepmother", "stepparent"),
+    "step-child": ("stepson", "stepdaughter", "stepchild"),
+    "step-sibling": ("stepbrother", "stepsister", "stepsibling"),
     "parent-in-law": ("father-in-law", "mother-in-law", "parent-in-law"),
     "sibling-in-law": ("brother-in-law", "sister-in-law", "sibling-in-law"),
     "child-in-law": ("son-in-law", "daughter-in-law", "child-in-law"),
 }
+
+ORDINALS = {2: "second", 3: "third", 4: "fourth", 5: "fifth"}
+TIMES = {1: "once", 2: "twice", 3: "three times"}
+
+# each person's ancestors, worked out once per request (cleared by refresh)
+_ANCESTORS = {}
 
 
 def _word(kind, person_id):
@@ -168,54 +174,121 @@ def _side(parent_id):
     return f"{PEOPLE[parent_id]['first']}'s side"
 
 
+def _ancestors(person_id):
+    """{ancestor: how many generations up}, starting with the person themselves at 0."""
+    if person_id not in _ANCESTORS:
+        found, level, generation = {}, [person_id], 0
+        while level:
+            for pid in level:
+                found.setdefault(pid, generation)
+            level = [p for pid in level for p in parents_of(pid) if p not in found]
+            generation += 1
+        _ANCESTORS[person_id] = found
+    return _ANCESTORS[person_id]
+
+
+def _blood(from_id, to_id):
+    """How two people are related by blood: (generations up from from_id to the
+    closest shared ancestor, generations down from there to to_id, side), or None."""
+    mine, theirs = _ancestors(from_id), _ancestors(to_id)
+    shared = mine.keys() & theirs.keys()
+    if not shared:
+        return None
+    closest = min(shared, key=lambda a: (mine[a] + theirs[a], mine[a]))
+    up, down = mine[closest], theirs[closest]
+
+    # grandparents, aunts and cousins are on one parent's side
+    side = None
+    if up >= 2:
+        for parent in parents_of(from_id):
+            if _ancestors(parent).get(closest) == up - 1:
+                side = _side(parent)
+                break
+    return up, down, side
+
+
+def _generations(count, kind, person_id):
+    """parent, grandparent, great-grandparent, great-great-grandparent... (or child)."""
+    word = _word(kind, person_id)
+    if count == 1:
+        return word
+    return "great-" * (count - 2) + "grand" + word
+
+
+def _blood_word(from_id, to_id, up, down):
+    if up == 0:
+        return _generations(down, "child", to_id)
+    if down == 0:
+        return _generations(up, "parent", to_id)
+    if up == 1 and down == 1:
+        mine, theirs = set(parents_of(from_id)), set(parents_of(to_id))
+        # half-siblings each have a parent the other doesn't
+        return _word("half-sibling" if mine - theirs and theirs - mine else "sibling", to_id)
+    if down == 1:
+        return "great-" * (up - 2) + _word("aunt-uncle", to_id)
+    if up == 1:
+        return "great-" * (down - 2) + _word("niece-nephew", to_id)
+
+    degree, removed = min(up, down) - 1, abs(up - down)
+    word = "cousin" if degree == 1 else f"{ORDINALS.get(degree, f'{degree}th')} cousin"
+    if removed:
+        word += f" {TIMES.get(removed, f'{removed} times')} removed"
+    return word
+
+
 def relation(from_id, to_id):
     """What to_id is to from_id, e.g. ("grandmother", "father's side").
 
-    The side is only given for grandparents, aunts, uncles and cousins.
+    The side is given for grandparents, aunts, uncles and cousins, the relatives
+    who come through one parent. Anyone without a word of their own is described
+    through the person in between, like "wife's cousin".
     """
     if from_id == to_id:
         return ("you", None)
-    if spouse_of(from_id) == to_id:
-        return (_word("spouse", to_id), None)
-    if to_id in parents_of(from_id):
-        return (_word("parent", to_id), None)
-    if to_id in all_children_of(from_id):
-        return (_word("child", to_id), None)
-    if to_id in siblings_of(from_id):
-        return (_word("sibling", to_id), None)
-
-    for parent in parents_of(from_id):
-        if to_id in parents_of(parent):
-            return (_word("grandparent", to_id), _side(parent))
-        if to_id in siblings_of(parent):
-            return (_word("aunt-uncle", to_id), _side(parent))
-        if any(spouse_of(s) == to_id for s in siblings_of(parent)):
-            return (_word("aunt-uncle", to_id), _side(parent))
-        for aunt_or_uncle in siblings_of(parent):
-            if to_id in all_children_of(aunt_or_uncle):
-                return (_word("cousin", to_id), _side(parent))
-        for grandparent in parents_of(parent):
-            if to_id in parents_of(grandparent):
-                return (_word("great-grandparent", to_id), _side(parent))
-            if to_id in siblings_of(grandparent):
-                return (_word("great-aunt-uncle", to_id), _side(parent))
-
-    for child in all_children_of(from_id):
-        if to_id in all_children_of(child):
-            return (_word("grandchild", to_id), None)
-        if spouse_of(child) == to_id:
-            return (_word("child-in-law", to_id), None)
-    for sibling in siblings_of(from_id):
-        if to_id in all_children_of(sibling):
-            return (_word("niece-nephew", to_id), None)
-
     spouse = spouse_of(from_id)
-    if spouse and to_id in parents_of(spouse):
-        return (_word("parent-in-law", to_id), None)
-    if spouse and to_id in siblings_of(spouse):
-        return (_word("sibling-in-law", to_id), None)
-    if any(spouse_of(s) == to_id for s in siblings_of(from_id)):
-        return (_word("sibling-in-law", to_id), None)
+    if spouse == to_id:
+        return (_word("spouse", to_id), None)
+
+    blood = _blood(from_id, to_id)
+    if blood:
+        up, down, side = blood
+        return (_blood_word(from_id, to_id, up, down), side)
+
+    # step-family: a parent's husband or wife, their children, and a husband or wife's children
+    my_parents = parents_of(from_id)
+    if any(spouse_of(p) == to_id for p in my_parents):
+        return (_word("step-parent", to_id), None)
+    if spouse and spouse in parents_of(to_id):
+        return (_word("step-child", to_id), None)
+    if any(spouse_of(p) and spouse_of(p) in parents_of(to_id) for p in my_parents):
+        return (_word("step-sibling", to_id), None)
+
+    # in-laws through my husband or wife
+    if spouse:
+        theirs = _blood(spouse, to_id)
+        if theirs:
+            up, down, _ = theirs
+            if (up, down) == (1, 0):
+                return (_word("parent-in-law", to_id), None)
+            if (up, down) == (1, 1):
+                return (_word("sibling-in-law", to_id), None)
+            return (f"{_word('spouse', spouse)}'s {_blood_word(spouse, to_id, up, down)}", None)
+
+    # in-laws through their husband or wife, who is my relative
+    their_spouse = spouse_of(to_id)
+    if their_spouse:
+        mine = _blood(from_id, their_spouse)
+        if mine:
+            up, down, side = mine
+            if (up, down) == (0, 1):
+                return (_word("child-in-law", to_id), None)
+            if (up, down) == (1, 1):
+                return (_word("sibling-in-law", to_id), None)
+            if down == 1 and up >= 2:
+                # an aunt's husband is an uncle too
+                return ("great-" * (up - 2) + _word("aunt-uncle", to_id), side)
+            relative = _blood_word(from_id, their_spouse, up, down)
+            return (f"{relative}'s {_word('spouse', to_id)}", None)
 
     return ("relative", None)
 
@@ -465,7 +538,9 @@ def _work_out_layout(family_id):
         drawn.update(couple)
         # the line each of them comes from, for "Where the Millers and Sullivans meet"
         came_from = [min(lines_of(pid), key=list(lines).index) if lines_of(pid) else pid for pid in couple]
-        node = {"ids": list(couple), "lines": came_from, "children": []}
+        # someone whose parents already joined two lines, like a grandchild marrying in
+        mixed = [len(lines_of(pid)) > 1 for pid in couple]
+        node = {"ids": list(couple), "lines": came_from, "mixed": mixed, "children": []}
         node["children"] = [build(kid) for kid in kids_of(couple) if kid not in drawn]
         meets.append(node)
 
@@ -520,8 +595,15 @@ def family_tree(family_id):
         couple = _decorate(m)
         if set(m["ids"]) == meet_couple and married:
             couple["years"] = f"married {married}"
-        lines = " and ".join(dict.fromkeys(line_title(pid).removeprefix("The ") for pid in m["lines"]))
-        joins.append({"couple": couple, "title": f"Where the {lines} meet"})
+        names = [line_title(pid).removeprefix("The ") for pid in m["lines"]]
+        if m["mixed"] == [False, False]:
+            title = f"Where the {' and '.join(dict.fromkeys(names))} meet"
+        elif False in m["mixed"]:
+            # one of them comes from a single line, which joins the family here
+            title = f"Where the {names[m['mixed'].index(False)]} join in"
+        else:
+            title = f"Where {' and '.join(get_person(pid)['first'] for pid in m['ids'])} meet"
+        joins.append({"couple": couple, "title": title})
 
     stories = [s for s in all_stories() if people & {p["id"] for p in s["subjects"]}]
 
@@ -534,6 +616,21 @@ def family_tree(family_id):
         "story_count": len(stories),
         "latest": stories[:3],
     }
+
+
+def people_only_in(family_ids, leaving=None):
+    """Who would be in no tree at all if these trees were deleted and `leaving`
+    gave up their memberships: the people to delete along with the trees."""
+    def everyone(family_id):
+        found = set(tree_people(family_id))
+        found |= {m["person"] for m in MEMBERS if m["family"] == family_id and m["person"] != leaving}
+        return found
+
+    going = set().union(*(everyone(f) for f in family_ids)) if family_ids else set()
+    staying = set().union(*(everyone(f) for f in FAMILIES if f not in family_ids))
+    if leaving:
+        going.add(leaving)
+    return going - staying
 
 
 # ---------- Timeline ----------

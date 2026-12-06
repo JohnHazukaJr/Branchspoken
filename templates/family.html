@@ -127,6 +127,8 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <p class="meta">Signed in as {{ g.viewer.name }}</p>
       <button class="button button-outline" type="submit">Sign out</button>
+      <p class="fine-print"><a href="{{ url_for('account') }}">Account settings</a>
+        &middot; <a href="{{ url_for('download_family') }}">Download everything</a></p>
     </form>
 
   </main>

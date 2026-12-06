@@ -4,29 +4,54 @@ Reads the family out of PostgreSQL in the same shape the sample data in
 data.py used, so family.py can work out relationships the same way.
 """
 
+import atexit
 import os
 
-import psycopg
 from dotenv import load_dotenv
 from flask import g
 from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
 load_dotenv()
 
+# Opening a new connection costs about a tenth of a second, so each worker keeps a few open.
+# Made on first use, so each gunicorn worker gets its own.
+_pool = None
+
+
+def _get_pool():
+    global _pool
+    if _pool is None:
+        _pool = ConnectionPool(
+            os.environ["DATABASE_URL"],
+            min_size=1,
+            max_size=int(os.environ.get("DB_POOL_SIZE", "4")),
+            # no cached query plans: seed.py and upgrade.sql can change the tables under a running app
+            kwargs={"row_factory": dict_row, "prepare_threshold": None},
+            check=ConnectionPool.check_connection,   # replace connections the database has dropped
+            open=True,
+        )
+        atexit.register(_pool.close)    # let its connections go cleanly when the worker stops
+    return _pool
+
 
 def get_db():
-    """One connection per request, closed when the request ends."""
+    """One connection per request, borrowed from the pool and handed back when the request ends."""
     if "db" not in g:
-        g.db = psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row)
+        g.db = _get_pool().getconn()
     return g.db
 
 
 def close_db(error=None):
     conn = g.pop("db", None)
     if conn is not None:
-        if error is None:
-            conn.commit()
-        conn.close()
+        try:
+            if error is None:
+                conn.commit()
+            else:
+                conn.rollback()
+        finally:
+            _get_pool().putconn(conn)
 
 
 def init_app(app):

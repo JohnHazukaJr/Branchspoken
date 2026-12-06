@@ -1,0 +1,27 @@
+{# On every page but the welcome page: the way home, and the account menu #}
+<div class="topbar">
+  <a class="brand" href="{{ url_for('welcome') }}">Branch Spoken</a>
+
+  {% if g.viewer %}
+    <details class="account-menu">
+      <summary aria-label="Your account">
+        <span aria-hidden="true">{{ g.viewer.name.split()|map("first")|join("")|upper|truncate(2, true, "") }}</span>
+      </summary>
+      <div class="account-menu-panel">
+        <p class="meta">Signed in as<br><strong>{{ g.viewer.name }}</strong></p>
+        <ul>
+          <li><a href="{{ url_for('tree') }}">Family tree</a></li>
+          <li><a href="{{ url_for('relative', person_id=g.viewer.id) }}">Your page</a></li>
+          <li><a href="{{ url_for('account') }}">Account settings</a></li>
+          <li><a href="{{ url_for('download_family') }}">Download your family's stories</a></li>
+        </ul>
+        <form action="{{ url_for('logout') }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit">Sign out</button>
+        </form>
+      </div>
+    </details>
+  {% elif request.endpoint != "login" %}
+    <a class="topbar-link" href="{{ url_for('login') }}">Sign in</a>
+  {% endif %}
+</div>

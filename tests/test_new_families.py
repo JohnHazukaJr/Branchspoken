@@ -61,7 +61,7 @@ def test_in_laws_and_the_next_generation(stranger, lunds):
     people = drawn(stranger)
     assert {tom, leo, greta} <= set(people)
     assert people.count(leo) == 1
-    assert "Where the Bergs and Eks meet" in headings(stranger)
+    assert headings(stranger)[-1] == "Where the Eks join in"
 
 
 def test_inviting_someone_already_on_the_tree(stranger, client, lunds):
@@ -140,3 +140,17 @@ def test_new_people_choose_the_words_family_uses(app):
     kid = new_id(add(c, "hanna", "child", first_name="Alva", last_name="Nyberg", sex="f"))
     assert '<option value="f" selected>' in page(c.get("/relatives/hanna/edit"))
     assert eyebrow(c, kid) == "Your daughter"
+
+
+def test_removing_someone_who_links_a_line(stranger, lunds):
+    # Olaf is only on the tree as Erik's father
+    reason = text(stranger, f"/relatives/{lunds['dad']}/remove")
+    assert "Olaf is on the tree through Erik. Remove Olaf first." in reason
+
+    # removing from the top down works, and nobody is left floating
+    stranger.post(f"/relatives/{lunds['grandpa']}/remove")
+    assert stranger.get(f"/relatives/{lunds['grandpa']}").status_code == 404
+    assert eyebrow(stranger, lunds["dad"]) == "Your father"
+    assert set(drawn(stranger)) == {"rosa", lunds["mom"], lunds["dad"], lunds["grandma"]}
+    # Erik married into the Bergs' line, so his own line ended with Olaf
+    assert headings(stranger) == ["The Bergs"]

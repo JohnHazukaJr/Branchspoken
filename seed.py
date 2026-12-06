@@ -1,10 +1,14 @@
-"""Create the tables and load the sample family into PostgreSQL.
+"""Create the tables, with or without the sample family.
 
-Run with:  python seed.py
-Warning: this drops every table first, so anything added through the app is lost.
+    python seed.py           tables plus the sample family and its demo accounts (for trying it out)
+    python seed.py --empty   tables only, for a real site: families sign up themselves
+
+Both drop every table first. To keep what's there when schema.sql changes, run upgrade.sql instead.
+They refuse to run on a database with real accounts unless you add --force.
 """
 
 import os
+import sys
 from pathlib import Path
 
 import psycopg
@@ -20,9 +24,27 @@ load_dotenv()
 DEFAULT_FAMILY = "miller"
 
 
-def seed(conn):
+def real_accounts(conn):
+    """Emails of accounts that aren't the sample family's demo accounts."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT to_regclass('users') IS NOT NULL")
+        if not cur.fetchone()[0]:
+            return []
+        cur.execute("SELECT email FROM users WHERE NOT (email = ANY(%s))", ([u["email"] for u in USERS],))
+        return [row[0] for row in cur.fetchall()]
+
+
+def create_empty(conn):
+    """The tables and the recorder's interview questions, and nothing else."""
     with conn.cursor() as cur:
         cur.execute(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
+        for position, text in enumerate(QUESTIONS, start=1):
+            cur.execute("INSERT INTO questions (position, text) VALUES (%s, %s)", (position, text))
+
+
+def seed(conn):
+    create_empty(conn)
+    with conn.cursor() as cur:
 
         # people first, then husbands and wives once everyone exists
         for pid, p in PEOPLE.items():
@@ -108,12 +130,18 @@ def seed(conn):
                    VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                 (e.get("family", DEFAULT_FAMILY), e["year"], e["title"], e["side"], e.get("story"), e.get("note"), e.get("anchor")))
 
-        for position, text in enumerate(QUESTIONS, start=1):
-            cur.execute("INSERT INTO questions (position, text) VALUES (%s, %s)", (position, text))
-
 
 if __name__ == "__main__":
     with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        seed(conn)
-    print(f"Loaded {len(PEOPLE)} people, {len(STORIES)} stories and {len(RECORDS)} records.")
-    print("Demo accounts:", ", ".join(u["email"] for u in USERS), "(password: family-stories)")
+        real = real_accounts(conn)
+        if real and "--force" not in sys.argv:
+            sys.exit(f"This database has {len(real)} real account(s), and this would delete them and their families.\n"
+                     "To update the tables and keep everything, run upgrade.sql instead.\n"
+                     "To wipe it anyway, add --force.")
+        if "--empty" in sys.argv:
+            create_empty(conn)
+            print("Created empty tables. Families can sign up now.")
+        else:
+            seed(conn)
+            print(f"Loaded {len(PEOPLE)} people, {len(STORIES)} stories and {len(RECORDS)} records.")
+            print("Demo accounts:", ", ".join(u["email"] for u in USERS), "(password: family-stories)")

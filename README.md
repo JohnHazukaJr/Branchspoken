@@ -12,7 +12,13 @@ A place for families to keep the stories they tell about each other. Join your f
 - **Timeline and map**: both sides of the family on one century, and where everyone comes from. A new place typed into a story joins the family's places.
 - **The shoebox**: scan or upload old photos, records and letters, and draft stories from them.
 - **Family**: invite relatives with a link or code, and Keepers choose who are Editors and Storytellers. Inviting someone who's already on the tree saves their spot for them, and anyone who joins without one is listed for a Keeper to place.
+- **Your stories stay yours**: anyone in a tree can download all of it as a zip: every story as a text file, the original recordings, photos and scans, spreadsheets of people and records, and a `family.json` for moving to another program. No subscription is needed to keep access.
+- **Finding your way**: the Branch Spoken name at the top of every page leads home, and the account button beside it opens your page, account settings, the download and Sign out.
 - **More than one family**: a person can belong to two family trees and switch between them, and each story stays with the family it was shared in. Someone with an account joins another tree from its invite code, and takes the spot that family saved for them.
+
+## Where it runs
+
+Branch Spoken is a website, built phone-first, so it works in any browser on a phone, tablet or computer. On a phone it can be added to the home screen (Share > Add to Home Screen on iPhone, Install app on Android), where it opens full screen like an app. Chrome and Edge can install it on a computer the same way. There's no separate app store version.
 
 ## Stack
 
@@ -30,6 +36,7 @@ branchspoken/
 ├── memories.py           # Saves, edits and deletes stories and checks uploaded recordings and photos
 ├── invites.py            # Inviting relatives and cancelling invites
 ├── relatives.py          # Adding, editing and removing relatives on the tree
+├── export.py             # Downloading a whole tree as a zip
 ├── archive.py            # Adding photos, records and letters to the shoebox
 ├── mail.py               # Sends password reset emails (or prints them while trying it out)
 ├── requirements-dev.txt  # Adds pytest for running the tests
@@ -39,7 +46,8 @@ branchspoken/
 ├── family.py             # Relationships, story counts and page data
 ├── schema.sql            # PostgreSQL tables
 ├── upgrade.sql           # Brings an existing database up to date without wiping it
-├── seed.py               # Creates the tables and loads the sample family
+├── seed.py               # Creates the tables, with or without the sample family
+├── gunicorn.conf.py      # Settings for running it online
 ├── .env.example          # Settings to copy into .env
 ├── requirements.txt
 ├── static/
@@ -111,6 +119,8 @@ branchspoken/
 | `/map` | Map |
 | `/family` | Members and invites |
 | `/family/members/<id>/role` | Make a member an Editor or Storyteller (Keepers) |
+| `/family/download` | Download the whole tree as a zip |
+| `/account` | Change your email or password, leave or hand over a tree, delete your account |
 | `/archive` | The shoebox |
 | `/archive/scan` | Add a photo, record or letter |
 | `/records/<id>` | One photo, record or letter and the stories that use it |
@@ -151,7 +161,7 @@ flask --app app run --debug
 
 Then open http://127.0.0.1:5000.
 
-Running `python seed.py` again resets the database to the sample family.
+Running `python seed.py` again resets the database to the sample family. It won't run on a database where real families have signed up (anyone besides the demo accounts) unless you add `--force`.
 
 Password reset emails are printed in the terminal running Flask until you fill in the `MAIL_` settings in `.env`.
 
@@ -187,11 +197,12 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-They cover signing up and in, resetting a forgotten password, joining from an invite, relationship words, privacy between families, saving, editing, deleting, searching and replying to stories, listening and missing recordings, places, the shoebox, adding, editing and removing relatives, changing roles, CSRF tokens, rate limits and invite codes.
+They cover a brand-new empty site, signing up and in, account settings, the top bar and account menu, downloading a tree, resetting a forgotten password, joining from an invite, relationship words, privacy between families, saving, editing, deleting, searching and replying to stories, listening and missing recordings, places, the shoebox, adding, editing and removing relatives, changing roles, CSRF tokens, rate limits and invite codes.
 
 ## Security
 
 - Passwords are stored as salted hashes, never as plain text.
+- Changing your password signs you out everywhere else, and deleting an account signs it out at once.
 - Password reset links are random, work once, expire after an hour, and only a hash of them is stored. "Forgot password?" says the same thing whether or not an email has an account.
 - You only see people, stories, records and places from the family trees you belong to. Everything else returns "Not found".
 - Every form that changes something carries a CSRF token, so other websites can't submit forms as you.
@@ -204,7 +215,7 @@ They cover signing up and in, resetting a forgotten password, joining from an in
 
 ## Putting it online (Render)
 
-The app runs with gunicorn: `gunicorn app:app`. Set these environment variables on the web service:
+The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which listens on Render's `PORT` and runs `WEB_CONCURRENCY` workers (2 if it's not set), one request at a time each. Set these environment variables on the web service:
 
 | Setting | Value |
 | --- | --- |
@@ -213,11 +224,18 @@ The app runs with gunicorn: `gunicorn app:app`. Set these environment variables 
 | `SESSION_COOKIE_SECURE` | `1` (Render serves the site over HTTPS) |
 | `TRUST_PROXY` | `1`, so rate limits see each visitor's own address and emailed links start with `https://` |
 | `UPLOAD_DIR` | A folder on a persistent disk, e.g. `/var/data/uploads` |
+| `DB_POOL_SIZE` | Optional. Database connections each worker keeps open (4 if it's not set). Workers × this has to stay under the database's connection limit |
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | An email account that can send over SMTP, for password reset links |
 
-**Uploads need a persistent disk.** A Render web service's own files are wiped on every deploy and restart, so recordings and photos saved there disappear. Add a disk to the service (Render calls it a persistent disk, mounted at e.g. `/var/data`) and point `UPLOAD_DIR` at a folder on it.
+**Uploads need a persistent disk.** A Render web service's own files are wiped on every deploy and restart, so recordings and photos saved there disappear. Add a disk to the service (Render calls it a persistent disk, mounted at e.g. `/var/data`) and point `UPLOAD_DIR` at a folder on it. If the site runs with `SESSION_COOKIE_SECURE` on and `UPLOAD_DIR` isn't set, it logs a warning at startup. To check it, upload a photo, use Manual Deploy > Restart service, and open the photo again. Render backs up the disk daily, and families can download their own copy at any time from the Family page.
 
-The first time, load the tables and sample family by running `python seed.py` from the service's Shell. After that, use `upgrade.sql` when the schema changes, so families' stories are kept:
+The first time, create the tables by running this from the service's Shell. It leaves out the sample family and its demo accounts, so the first family to sign up starts their own tree:
+
+```
+python seed.py --empty
+```
+
+After that, never run `seed.py` again (it refuses once real families have signed up). Use `upgrade.sql` when the schema changes, so families' stories are kept:
 
 ```
 psql "$DATABASE_URL" -f upgrade.sql

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}Your account | Branch Spoken{% endblock %}
+{% block body_class %}page-auth page-account{% endblock %}
+
+{% block content %}
+
+  <header>
+    <a class="back" href="{{ url_for('family') }}" aria-label="Back to the Family page">Back</a>
+  </header>
+
+  <main>
+
+    <section aria-labelledby="account-heading">
+      <p class="eyebrow">Account</p>
+      <h1 id="account-heading">{{ g.viewer.name }}</h1>
+      <p class="lead">Signed in as {{ user.email }}. To change your name, photo or dates,
+        <a href="{{ url_for('edit_relative', person_id=g.viewer.id) }}">edit your page</a>.</p>
+
+      {% if message %}<p class="form-success" role="status">{{ message }}</p>{% endif %}
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+    </section>
+
+    <section aria-labelledby="email-heading">
+      <h2 id="email-heading">Email</h2>
+      <form method="post" action="{{ url_for('account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="email">
+        <div>
+          <label for="email">New email</label>
+          <input type="email" id="email" name="email" autocomplete="email" required>
+        </div>
+        <div>
+          <label for="email-password">Your password</label>
+          <input type="password" id="email-password" name="password" autocomplete="current-password" required>
+        </div>
+        <button type="submit">Change email</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="password-heading">
+      <h2 id="password-heading">Password</h2>
+      <form method="post" action="{{ url_for('account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="password">
+        <div>
+          <label for="current">Current password</label>
+          <input type="password" id="current" name="current" autocomplete="current-password" required>
+        </div>
+        <div>
+          <label for="new">New password</label>
+          <input type="password" id="new" name="new" autocomplete="new-password" minlength="8" required>
+          <p>At least 8 characters. Other devices you're signed in on will be signed out.</p>
+        </div>
+        <button type="submit">Change password</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="trees-heading">
+      <h2 id="trees-heading">Your trees</h2>
+      <ul class="account-trees">
+        {% for f in families %}
+          <li>
+            <h3>{{ f.name }}</h3>
+            <p class="meta">{{ f.role|capitalize }}</p>
+
+            {% if f.role == "keeper" and f.candidates %}
+              <form method="post" action="{{ url_for('account') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="hand_over">
+                <input type="hidden" name="family" value="{{ f.family_id }}">
+                <label for="to-{{ f.family_id }}">Hand it over to</label>
+                <select id="to-{{ f.family_id }}" name="to">
+                  {% for p in f.candidates %}
+                    <option value="{{ p.id }}">{{ p.first_name }} {{ p.last_name }}</option>
+                  {% endfor %}
+                </select>
+                <p>They become the Keeper and you become an Editor.</p>
+                <button class="button button-outline" type="submit">Make them the Keeper</button>
+              </form>
+            {% elif f.role == "keeper" %}
+              <p>Once someone else in the tree has an account, you can hand it over to them.</p>
+            {% elif families|length > 1 %}
+              <form method="post" action="{{ url_for('account') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="leave">
+                <input type="hidden" name="family" value="{{ f.family_id }}">
+                <p>You'll stay on the tree as a relative, but won't see it any more.</p>
+                <button class="button button-outline" type="submit">Leave {{ f.name }}</button>
+              </form>
+            {% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="danger-zone" aria-labelledby="delete-heading">
+      <h2 id="delete-heading">Delete your account</h2>
+      <p>You won't be able to sign in again.
+        {%- if going %} These trees have no one else with an account, so they'll be deleted with everyone and every story only in them:
+          <strong>{{ going|map(attribute="name")|join(", ") }}</strong>.{% endif %}
+        You'll stay on other families' trees as a relative, and the stories they told about you stay with them.</p>
+      <form method="post" action="{{ url_for('account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="delete">
+        <div>
+          <label for="delete-password">Your password</label>
+          <input type="password" id="delete-password" name="password" autocomplete="current-password" required>
+        </div>
+        <div>
+          <input type="checkbox" id="confirm" name="confirm" required>
+          <label for="confirm">I understand this can't be undone</label>
+        </div>
+        <button class="button button-danger" type="submit">Delete my account</button>
+      </form>
+    </section>
+
+  </main>
+
+{% endblock %}

@@ -12,6 +12,7 @@ ordered-set==4.1.0
 packaging==26.3
 psycopg==3.3.9
 psycopg-binary==3.3.9
+psycopg-pool==3.3.3
 python-dotenv==1.2.4
 typing_extensions==4.16.0
 tzdata==2026.6

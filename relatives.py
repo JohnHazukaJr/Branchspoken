@@ -229,6 +229,21 @@ def _check_removal(cur, person_id):
                            f"Delete {'it' if told == 1 else 'them'} first if you still want to remove {name}.")
         return plan
 
+    # a parent who is only on the tree through them, like grandparents on one side
+    for parent_id in _parents(cur, person_id):
+        cur.execute(
+            """SELECT p.first_name,
+                      EXISTS (SELECT 1 FROM parents WHERE child_id = p.id) AS has_parents,
+                      EXISTS (SELECT 1 FROM parents WHERE parent_id = p.id AND child_id <> %(me)s) AS other_children,
+                      EXISTS (SELECT 1 FROM parents WHERE child_id = p.spouse_id) AS spouse_has_parents
+               FROM people p WHERE p.id = %(p)s""",
+            {"p": parent_id, "me": person_id})
+        parent = cur.fetchone()
+        if not (parent["has_parents"] or parent["other_children"] or parent["spouse_has_parents"]):
+            plan["problem"] = (f"{parent['first_name']} is on the tree through {name}. "
+                               f"Remove {parent['first_name']} first.")
+            return plan
+
     cur.execute("SELECT child_id FROM parents WHERE parent_id = %s", (person_id,))
     children = [row["child_id"] for row in cur.fetchall()]
     cur.execute("SELECT EXISTS (SELECT 1 FROM family_branches WHERE root_id = %s) AS is_root", (person_id,))
@@ -238,7 +253,15 @@ def _check_removal(cur, person_id):
         if spouse_id and all(spouse_id in _parents(cur, child) for child in children):
             plan["new_root"] = spouse_id
         elif not spouse_id and len(children) == 1:
-            plan["new_root"] = children[0]
+            # their child married into another line: they're drawn there, so this line just ends
+            cur.execute(
+                """SELECT EXISTS (SELECT 1 FROM people c JOIN parents p ON p.child_id = c.spouse_id
+                                  WHERE c.id = %s) AS married_in""",
+                (children[0],))
+            if cur.fetchone()["married_in"]:
+                plan["end_line"] = True
+            else:
+                plan["new_root"] = children[0]
         else:
             plan["problem"] = f"The tree starts at {name}, so they can't be removed."
         return plan
@@ -295,6 +318,8 @@ def remove_person(person_id):
         if plan["new_root"]:
             cur.execute("UPDATE family_branches SET root_id = %s WHERE root_id = %s",
                         (plan["new_root"], person_id))
+        if plan.get("end_line"):
+            cur.execute("DELETE FROM family_branches WHERE root_id = %s", (person_id,))
         cur.execute("UPDATE people SET spouse_id = NULL WHERE spouse_id = %s", (person_id,))
         # parents, story subjects and invites go with them (ON DELETE CASCADE)
         cur.execute("DELETE FROM people WHERE id = %s", (person_id,))

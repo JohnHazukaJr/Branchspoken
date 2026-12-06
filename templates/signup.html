@@ -38,7 +38,7 @@
 
           <div>
             <label for="birth-year">Year you were born</label>
-            <input type="number" id="birth-year" name="birth_year" min="1900" max="2026" inputmode="numeric" value="{{ form.birth_year }}">
+            <input type="number" id="birth-year" name="birth_year" min="1900" max="{{ this_year() }}" inputmode="numeric" value="{{ form.birth_year }}">
           </div>
 
           <div>
