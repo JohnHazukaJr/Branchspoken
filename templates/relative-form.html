@@ -133,6 +133,10 @@
       </div>
     </form>
 
+    {% if can_remove %}
+      <p class="fine-print"><a href="{{ url_for('remove_relative', person_id=person.id) }}">Remove {{ person.first }} from the tree</a></p>
+    {% endif %}
+
   </main>
 
 {% endblock %}

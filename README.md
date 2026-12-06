@@ -77,6 +77,7 @@ branchspoken/
 | `/relatives/<id>` | A relative's profile |
 | `/relatives/<id>/add` | Add a parent, child, spouse or sibling (Keepers and Editors) |
 | `/relatives/<id>/edit` | Edit someone's details (Keepers and Editors, or yourself) |
+| `/relatives/<id>/remove` | Remove someone from the tree, after asking first (Keepers and Editors) |
 | `/stories` | All stories |
 | `/stories/<id>` | One story |
 | `/stories/<id>/edit` | Edit a story (whoever told it, or Keepers and Editors) |
@@ -151,7 +152,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-They cover signing up and in, joining from an invite, relationship words, privacy between families, saving, editing and deleting stories, adding and editing relatives, CSRF tokens, rate limits and invite codes.
+They cover signing up and in, joining from an invite, relationship words, privacy between families, saving, editing and deleting stories, adding, editing and removing relatives, CSRF tokens, rate limits and invite codes.
 
 ## Security
 

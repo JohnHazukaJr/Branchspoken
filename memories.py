@@ -159,7 +159,7 @@ def save_memory(form, files, teller_id, subjects, places, record_id=None):
 
 # ---------- Editing and deleting ----------
 
-def _remove_upload(cur, path):
+def remove_upload(cur, path):
     """Delete an uploaded file once no story or person uses it any more."""
     if not path or not path.startswith("uploads/"):
         return
@@ -199,7 +199,7 @@ def update_story(story_id, form, files, subjects, places):
         if new_photo:
             cur.execute("UPDATE stories SET photo = %s, photo_alt = %s, photo_caption = %s WHERE id = %s",
                         (new_photo, title, title, story_id))
-            _remove_upload(cur, old_photo)
+            remove_upload(cur, old_photo)
 
         cur.execute("DELETE FROM story_subjects WHERE story_id = %s", (story_id,))
         for position, person_id in enumerate(subjects):
@@ -209,16 +209,21 @@ def update_story(story_id, form, files, subjects, places):
     conn.commit()
 
 
+def delete_story_with(cur, story_id):
+    """Delete a story inside a bigger change, like removing someone from the tree."""
+    cur.execute("SELECT audio, photo FROM stories WHERE id = %s", (story_id,))
+    files = cur.fetchone()
+    # map journeys and timeline events stay, they just stop linking here
+    cur.execute("UPDATE journeys SET story_id = NULL WHERE story_id = %s", (story_id,))
+    cur.execute("UPDATE events SET story_id = NULL WHERE story_id = %s", (story_id,))
+    cur.execute("DELETE FROM stories WHERE id = %s", (story_id,))
+    remove_upload(cur, files["audio"])
+    remove_upload(cur, files["photo"])
+
+
 def delete_story(story_id):
     """Delete a story, its links to people and records, and its uploaded files."""
     conn = get_db()
     with conn.cursor() as cur:
-        cur.execute("SELECT audio, photo FROM stories WHERE id = %s", (story_id,))
-        files = cur.fetchone()
-        # map journeys and timeline events stay, they just stop linking here
-        cur.execute("UPDATE journeys SET story_id = NULL WHERE story_id = %s", (story_id,))
-        cur.execute("UPDATE events SET story_id = NULL WHERE story_id = %s", (story_id,))
-        cur.execute("DELETE FROM stories WHERE id = %s", (story_id,))
-        _remove_upload(cur, files["audio"])
-        _remove_upload(cur, files["photo"])
+        delete_story_with(cur, story_id)
     conn.commit()

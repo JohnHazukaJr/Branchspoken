@@ -3247,7 +3247,17 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 
-/* ---------- Deleting a story ---------- */
+/* ---------- Deleting a story or removing someone ---------- */
+
+.remove-stories {
+  margin: 0 0 1.5rem;
+  padding-left: 1.25rem;
+  text-align: left;
+}
+
+.remove-stories li {
+  margin-bottom: 0.25rem;
+}
 
 .delete-actions {
   display: flex;

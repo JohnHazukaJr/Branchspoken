@@ -4,7 +4,7 @@ from datetime import date
 
 from accounts import unique_id
 from db import get_db
-from memories import StoryError, save_upload
+from memories import StoryError, delete_story_with, remove_upload, save_upload
 
 RELATIONS = {
     "parent": "Parent",
@@ -168,3 +168,124 @@ def add_relative(anchor_id, relation, form, files, family_id, existing_id=None, 
 
     conn.commit()
     return person_id
+
+
+# ---------- Removing from the tree ----------
+
+def _parents(cur, person_id):
+    cur.execute("SELECT parent_id FROM parents WHERE child_id = %s", (person_id,))
+    return [row["parent_id"] for row in cur.fetchall()]
+
+
+def _keeps_place(cur, person_id, leaving_id):
+    """True if person_id is still joined to the tree once leaving_id is gone."""
+    if [p for p in _parents(cur, person_id) if p != leaving_id]:
+        return True
+    cur.execute(
+        """SELECT EXISTS (SELECT 1 FROM family_branches WHERE root_id = %(p)s)
+               OR EXISTS (SELECT 1 FROM families WHERE %(p)s IN (meet_a_id, meet_b_id)) AS placed""",
+        {"p": person_id})
+    return cur.fetchone()["placed"]
+
+
+def _check_removal(cur, person_id):
+    """Everything removing someone would change, and why it can't happen if it can't."""
+    cur.execute("SELECT first_name, spouse_id, photo FROM people WHERE id = %s", (person_id,))
+    person = cur.fetchone()
+    name, spouse_id = person["first_name"], person["spouse_id"]
+    plan = {"problem": None, "new_root": None, "photo": person["photo"]}
+
+    cur.execute("SELECT EXISTS (SELECT 1 FROM users WHERE person_id = %s) AS has_account", (person_id,))
+    if cur.fetchone()["has_account"]:
+        plan["problem"] = f"{name} has their own account, so they can't be removed from the tree."
+        return plan
+
+    cur.execute("SELECT EXISTS (SELECT 1 FROM families WHERE %(p)s IN (meet_a_id, meet_b_id)) AS meets",
+                {"p": person_id})
+    if cur.fetchone()["meets"]:
+        plan["problem"] = f"{name} is where two family lines meet, so the tree can't be drawn without them."
+        return plan
+
+    # stories they told about other people belong to those people too
+    cur.execute(
+        """SELECT count(DISTINCT s.id) AS told FROM stories s
+           JOIN story_subjects ss ON ss.story_id = s.id
+           WHERE s.teller_id = %(p)s AND ss.person_id <> %(p)s""",
+        {"p": person_id})
+    told = cur.fetchone()["told"]
+    if told:
+        plan["problem"] = (f"{name} told {told} {'story' if told == 1 else 'stories'} about other people. "
+                           f"Delete {'it' if told == 1 else 'them'} first if you still want to remove {name}.")
+        return plan
+
+    cur.execute("SELECT child_id FROM parents WHERE parent_id = %s", (person_id,))
+    children = [row["child_id"] for row in cur.fetchall()]
+    cur.execute("SELECT EXISTS (SELECT 1 FROM family_branches WHERE root_id = %s) AS is_root", (person_id,))
+
+    if cur.fetchone()["is_root"]:
+        # the tree starts here, so start it at their husband or wife, or their only child
+        if spouse_id and all(spouse_id in _parents(cur, child) for child in children):
+            plan["new_root"] = spouse_id
+        elif not spouse_id and len(children) == 1:
+            plan["new_root"] = children[0]
+        else:
+            plan["problem"] = f"The tree starts at {name}, so they can't be removed."
+        return plan
+
+    if spouse_id and not _keeps_place(cur, spouse_id, person_id):
+        cur.execute("SELECT first_name FROM people WHERE id = %s", (spouse_id,))
+        spouse = cur.fetchone()["first_name"]
+        plan["problem"] = f"{spouse} is on the tree through {name}. Remove {spouse} first."
+    else:
+        # each child needs another parent who stays on the tree
+        for child in children:
+            others = [p for p in _parents(cur, child) if p != person_id]
+            if not any(_keeps_place(cur, other, person_id) for other in others):
+                plan["problem"] = f"{name}'s children would lose their place on the tree. Remove them first."
+                break
+    return plan
+
+
+def _stories_only_about(cur, person_id):
+    cur.execute(
+        """SELECT s.id, s.title FROM stories s
+           WHERE EXISTS (SELECT 1 FROM story_subjects WHERE story_id = s.id AND person_id = %(p)s)
+             AND NOT EXISTS (SELECT 1 FROM story_subjects WHERE story_id = s.id AND person_id <> %(p)s)
+           ORDER BY s.added, s.title""",
+        {"p": person_id})
+    return cur.fetchall()
+
+
+def removal_check(person_id):
+    """What the "Remove from the tree?" page shows: a reason it can't happen,
+    or the stories that would be deleted with them."""
+    conn = get_db()
+    with conn.cursor() as cur:
+        plan = _check_removal(cur, person_id)
+        plan["stories"] = [] if plan["problem"] else _stories_only_about(cur, person_id)
+        cur.execute("SELECT EXISTS (SELECT 1 FROM members WHERE person_id = %s AND role = 'pending') AS invited",
+                    (person_id,))
+        plan["invited"] = cur.fetchone()["invited"]
+    conn.rollback()
+    return plan
+
+
+def remove_person(person_id):
+    """Take someone off the tree, with the stories only about them and any invite they had."""
+    conn = get_db()
+    with conn.cursor() as cur:
+        plan = _check_removal(cur, person_id)
+        if plan["problem"]:
+            conn.rollback()
+            raise RelativeError(plan["problem"])
+
+        for story in _stories_only_about(cur, person_id):
+            delete_story_with(cur, story["id"])
+        if plan["new_root"]:
+            cur.execute("UPDATE family_branches SET root_id = %s WHERE root_id = %s",
+                        (plan["new_root"], person_id))
+        cur.execute("UPDATE people SET spouse_id = NULL WHERE spouse_id = %s", (person_id,))
+        # parents, story subjects and invites go with them (ON DELETE CASCADE)
+        cur.execute("DELETE FROM people WHERE id = %s", (person_id,))
+        remove_upload(cur, plan["photo"])
+    conn.commit()

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Remove {{ person.first }} | Branch Spoken{% endblock %}
+{% block body_class %}page-error{% endblock %}
+
+{% block content %}
+
+  <main>
+    <section class="error-page" aria-labelledby="remove-heading">
+      <p class="eyebrow">Remove from the tree</p>
+
+      {% if problem %}
+        <h1 id="remove-heading">{{ person.name }} can't be removed</h1>
+        <p class="lead">{{ problem }}</p>
+        <div class="delete-actions">
+          <a class="button button-outline" href="{{ url_for('relative', person_id=person.id) }}">Back to {{ person.first }}</a>
+        </div>
+      {% else %}
+        <h1 id="remove-heading">Remove {{ person.name }}?</h1>
+        <p class="lead">
+          {{ person.first }} will be taken off the tree and out of everyone's pages
+          {%- if invited %}, and {{ person.pronoun }} invite will be cancelled{% endif %}.
+          This can't be undone.
+        </p>
+
+        {% if stories %}
+          <p>{{ "This story is" if stories|length == 1 else "These stories are" }} only about {{ person.first }} and will be deleted too:</p>
+          <ul class="remove-stories">
+            {% for s in stories %}
+              <li><a href="{{ url_for('story', story_id=s.id) }}">{{ s.title }}</a></li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+
+        <form class="delete-actions" action="{{ url_for('remove_relative', person_id=person.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="button button-danger" type="submit">Remove {{ person.first }}</button>
+          <a class="button button-outline" href="{{ url_for('relative', person_id=person.id) }}">Keep {{ person.object }}</a>
+        </form>
+      {% endif %}
+    </section>
+  </main>
+
+{% endblock %}

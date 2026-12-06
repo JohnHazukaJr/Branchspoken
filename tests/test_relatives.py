@@ -76,3 +76,55 @@ def test_storytellers_can_only_edit_themselves(daniel):
     assert daniel.get("/relatives/ruth/add").status_code == 403
     assert daniel.post("/relatives/ruth/edit", data={"first_name": "Hacked", "last_name": "X"}).status_code == 403
     assert "add-relatives" not in page(daniel.get("/relatives/ruth"))
+
+
+def test_removing_someone_with_an_invite(thomas, daniel):
+    confirm = page(thomas.get("/relatives/claire/remove"))
+    assert "Remove Claire Miller?" in confirm and "invite will be cancelled" in confirm
+
+    response = thomas.post("/relatives/claire/remove")
+    assert response.headers["Location"] == "/tree"
+    assert thomas.get("/relatives/claire").status_code == 404
+    assert "Claire" not in page(daniel.get("/family"))
+    assert "Claire" not in page(thomas.get("/tree"))
+
+
+def test_removing_where_a_line_starts(thomas, daniel):
+    # Henry starts the Sullivan line, so it starts at Margaret instead
+    confirm = page(thomas.get("/relatives/henry/remove"))
+    assert "Mom&#39;s kitchen song" in confirm
+
+    thomas.post("/relatives/henry/remove")
+    assert thomas.get("/relatives/henry").status_code == 404
+    assert eyebrow(daniel, "margaret") == "Your grandmother · mother's side"
+    assert eyebrow(daniel, "patrick") == "Your uncle · mother's side"
+    # stories only about Henry went with him, shared ones stay
+    assert thomas.get("/stories/moms-kitchen-song").status_code == 404
+    assert thomas.get("/stories/st-brigids").status_code == 200
+
+
+def test_removing_a_mistaken_parent(stranger):
+    mom = new_id(add(stranger, "rosa", "parent", first_name="Ingrid", last_name="Lund", sex="f"))
+    stranger.post(f"/relatives/{mom}/remove")
+    tree = page(stranger.get("/tree"))
+    assert "Ingrid" not in tree and "1 person" in tree
+
+
+def test_removals_that_would_break_the_tree_are_refused(thomas):
+    reasons = {
+        "daniel": "has their own account",
+        "anne": "two family lines meet",
+        "carol": "told 2 stories about other people",
+        "patrick": "children would lose their place",
+    }
+    for person_id, reason in reasons.items():
+        assert reason in page(thomas.get(f"/relatives/{person_id}/remove")).replace("&#39;", "'")
+        assert reason in page(thomas.post(f"/relatives/{person_id}/remove")).replace("&#39;", "'")
+        assert thomas.get(f"/relatives/{person_id}").status_code == 200
+
+
+def test_only_keepers_and_editors_can_remove(thomas, daniel):
+    assert daniel.get("/relatives/sean/remove").status_code == 403
+    assert daniel.post("/relatives/sean/remove").status_code == 403
+    assert thomas.post("/relatives/thomas/remove").status_code == 403
+    assert "/relatives/sean/remove" in page(thomas.get("/relatives/sean/edit"))

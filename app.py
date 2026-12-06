@@ -335,7 +335,31 @@ def edit_relative(person_id):
             return redirect(url_for("relative", person_id=person_id))
 
     return render_template("relative-form.html", mode="edit", anchor=None,
-                           person=fam.get_person(person_id), error=error, form=request.form)
+                           person=fam.get_person(person_id), error=error, form=request.form,
+                           can_remove=fam.can_add_relatives(person_id) and person_id != fam.VIEWER_ID)
+
+
+@app.route("/relatives/<person_id>/remove", methods=["GET", "POST"])
+def remove_relative(person_id):
+    """GET asks "Remove from the tree?", POST removes them."""
+    if not fam.can_see(person_id):
+        abort(404)
+    if not fam.can_add_relatives(person_id) or person_id == fam.VIEWER_ID:
+        abort(403)
+
+    error = None
+    if request.method == "POST":
+        try:
+            relatives.remove_person(person_id)
+        except relatives.RelativeError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("tree"))
+
+    plan = relatives.removal_check(person_id)
+    return render_template("remove-relative.html", person=fam.get_person(person_id),
+                           problem=error or plan["problem"], stories=plan["stories"],
+                           invited=plan["invited"])
 
 
 @app.route("/family", methods=["GET", "POST"])
