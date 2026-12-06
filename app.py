@@ -410,7 +410,55 @@ def story(story_id):
 
     return render_template("story.html", story=current, position=position + 1,
                            count=len(siblings), previous_story=previous_story,
-                           next_story=next_story)
+                           next_story=next_story, can_edit=fam.can_edit_story(story_id))
+
+
+@app.route("/stories/<story_id>/edit", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def edit_story(story_id):
+    if not fam.can_see_story(story_id):
+        abort(404)
+    if not fam.can_edit_story(story_id):
+        abort(403)
+
+    current = fam.get_story(story_id)
+    error = None
+    if request.method == "POST":
+        form = request.form.to_dict()
+        form["transcript"] = request.form.get("story", "")
+        subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
+        try:
+            memories.update_story(story_id, form, request.files, subjects, fam.PLACES)
+        except memories.StoryError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("story", story_id=story_id))
+        form_values, about = request.form, subjects
+    else:
+        # fill the form in with the story as it is now
+        place = fam.PLACES.get(current.get("place"))
+        form_values = {"title": current["title"], "story": "\n\n".join(current["body"]),
+                       "when": current.get("era") or "", "place": place["name"] if place else ""}
+        about = [p["id"] for p in current["subjects"]]
+
+    people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
+    return render_template("write.html", editing=current, people=people, about=about,
+                           from_record=None, error=error, form=form_values)
+
+
+@app.route("/stories/<story_id>/delete", methods=["GET", "POST"])
+def delete_story(story_id):
+    """GET asks "Delete this story?", POST deletes it."""
+    if not fam.can_see_story(story_id):
+        abort(404)
+    if not fam.can_edit_story(story_id):
+        abort(403)
+
+    current = fam.get_story(story_id)
+    if request.method == "POST":
+        memories.delete_story(story_id)
+        return redirect(url_for("relative", person_id=current["main"]["id"]))
+    return render_template("delete-story.html", story=current)
 
 
 @app.route("/add-memory", methods=["GET", "POST"])

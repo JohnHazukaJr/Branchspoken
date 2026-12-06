@@ -34,7 +34,7 @@
                   {{ e.title }}
                 {%- endif -%}
               </h2>
-              <p>{{ e.note }}</p>
+              <p>{{ e.note or "" }}</p>
             </div>
           </li>
         {% endfor %}

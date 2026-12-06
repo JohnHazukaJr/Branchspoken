@@ -155,3 +155,70 @@ def save_memory(form, files, teller_id, subjects, places, record_id=None):
                 (story_id, record_id))
     conn.commit()
     return story_id
+
+
+# ---------- Editing and deleting ----------
+
+def _remove_upload(cur, path):
+    """Delete an uploaded file once no story or person uses it any more."""
+    if not path or not path.startswith("uploads/"):
+        return
+    cur.execute(
+        """SELECT EXISTS (SELECT 1 FROM stories WHERE audio = %(p)s OR photo = %(p)s)
+               OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s) AS used""",
+        {"p": path})
+    if not cur.fetchone()["used"]:
+        (UPLOAD_DIR / path.removeprefix("uploads/")).unlink(missing_ok=True)
+
+
+def update_story(story_id, form, files, subjects, places):
+    """Save changes to a story. The recording and who told it stay the same."""
+    title = form.get("title", "").strip()[:120]
+    paragraphs = _paragraphs(form.get("transcript", ""))
+    if not title:
+        raise StoryError("Give the story a title.")
+    if not subjects:
+        raise StoryError("Pick at least one person the story is about.")
+    if not paragraphs:
+        raise StoryError("The story needs some words. Write a line or two about it.")
+
+    new_photo = save_upload(files.get("photo"), "image")
+    when = form.get("when", "").strip()[:60]
+    year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
+
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("SELECT photo FROM stories WHERE id = %s", (story_id,))
+        old_photo = cur.fetchone()["photo"]
+        cur.execute(
+            """UPDATE stories SET title = %s, era = %s, year = %s, place_id = %s, excerpt = %s, body = %s
+               WHERE id = %s""",
+            (title, when or None, int(year.group(1)) if year else None,
+             _match_place(places, form.get("place", "")), _excerpt(paragraphs), "\n\n".join(paragraphs),
+             story_id))
+        if new_photo:
+            cur.execute("UPDATE stories SET photo = %s, photo_alt = %s, photo_caption = %s WHERE id = %s",
+                        (new_photo, title, title, story_id))
+            _remove_upload(cur, old_photo)
+
+        cur.execute("DELETE FROM story_subjects WHERE story_id = %s", (story_id,))
+        for position, person_id in enumerate(subjects):
+            cur.execute(
+                "INSERT INTO story_subjects (story_id, person_id, position) VALUES (%s, %s, %s)",
+                (story_id, person_id, position))
+    conn.commit()
+
+
+def delete_story(story_id):
+    """Delete a story, its links to people and records, and its uploaded files."""
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("SELECT audio, photo FROM stories WHERE id = %s", (story_id,))
+        files = cur.fetchone()
+        # map journeys and timeline events stay, they just stop linking here
+        cur.execute("UPDATE journeys SET story_id = NULL WHERE story_id = %s", (story_id,))
+        cur.execute("UPDATE events SET story_id = NULL WHERE story_id = %s", (story_id,))
+        cur.execute("DELETE FROM stories WHERE id = %s", (story_id,))
+        _remove_upload(cur, files["audio"])
+        _remove_upload(cur, files["photo"])
+    conn.commit()

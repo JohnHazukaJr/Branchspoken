@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ story.title }} | Branch Spoken{% endblock %}
+{% block body_class %}page-error{% endblock %}
+
+{% block content %}
+
+  <main>
+    <section class="error-page" aria-labelledby="delete-heading">
+      <p class="eyebrow">Delete story</p>
+      <h1 id="delete-heading">Delete &ldquo;{{ story.title }}&rdquo;?</h1>
+      <p class="lead">
+        It will be removed from everyone's pages
+        {%- if story.audio or story.photo %}, along with its {{ "recording" if story.audio else "photo" }}{% endif %}.
+        This can't be undone.
+      </p>
+      <form class="delete-actions" action="{{ url_for('delete_story', story_id=story.id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button button-danger" type="submit">Delete story</button>
+        <a class="button button-outline" href="{{ url_for('story', story_id=story.id) }}">Keep it</a>
+      </form>
+    </section>
+  </main>
+
+{% endblock %}

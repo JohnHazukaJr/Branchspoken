@@ -14,7 +14,12 @@
 
   <header>
     <a class="back" href="{{ url_for('relative', person_id=story.main.id) }}" aria-label="Back to {{ story.main.first }}'s page">Back</a>
-    <p class="pager">Story {{ position }} of {{ count }} about {{ story.main.first }}</p>
+    <div class="header-actions">
+      {% if can_edit %}
+        <a class="pill" href="{{ url_for('edit_story', story_id=story.id) }}">Edit</a>
+      {% endif %}
+      <p class="pager">Story {{ position }} of {{ count }} about {{ story.main.first }}</p>
+    </div>
   </header>
 
   <main>

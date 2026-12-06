@@ -25,6 +25,8 @@ branchspoken/
 ├── memories.py           # Saves new stories and checks uploaded recordings and photos
 ├── invites.py            # Inviting relatives and cancelling invites
 ├── relatives.py          # Adding relatives to the tree and editing people's details
+├── requirements-dev.txt  # Adds pytest for running the tests
+├── tests/                # Automated tests (pytest)
 ├── uploads/              # Recordings and photos families add (not in git)
 ├── data.py               # Sample family that seed.py loads into the database
 ├── family.py             # Relationships, story counts and page data
@@ -77,6 +79,8 @@ branchspoken/
 | `/relatives/<id>/edit` | Edit someone's details (Keepers and Editors, or yourself) |
 | `/stories` | All stories |
 | `/stories/<id>` | One story |
+| `/stories/<id>/edit` | Edit a story (whoever told it, or Keepers and Editors) |
+| `/stories/<id>/delete` | Delete a story, after asking first |
 | `/add-memory` | Record a memory |
 | `/write` | Write a story instead of recording it |
 | `/timeline` | Timeline |
@@ -131,6 +135,23 @@ Running `python seed.py` again resets the database to the sample family.
 - `thomas@example.com`: Thomas, Daniel's father, who started the Miller tree
 
 To try joining, sign up through **I was invited by family** with the code `MILLER-K7QF-29XD` and the name Claire Miller. Claire is waiting on a pending invite, so the new account takes over her place in the tree.
+
+## Tests
+
+The tests use their own database and reset it to the sample family before every test, so they never touch your real data. Create it once:
+
+```
+psql -U postgres -c "CREATE DATABASE branchspoken_test OWNER branchspoken;"
+```
+
+Then install the test tools and run them:
+
+```
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
+They cover signing up and in, joining from an invite, relationship words, privacy between families, saving, editing and deleting stories, adding and editing relatives, CSRF tokens, rate limits and invite codes.
 
 ## Security
 

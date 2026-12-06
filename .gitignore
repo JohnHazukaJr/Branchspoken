@@ -17,3 +17,6 @@ Thumbs.db
 
 # Recordings and photos families upload
 uploads/
+
+# Test runs
+.pytest_cache/

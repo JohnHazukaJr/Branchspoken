@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Write a story | Branch Spoken{% endblock %}
+{% block title %}{{ "Edit story" if editing else "Write a story" }} | Branch Spoken{% endblock %}
 {% block body_class %}page-write{% endblock %}
 
 {% block tabbar %}{% endblock %}
@@ -8,18 +8,29 @@
 {% block content %}
 
   <header>
-    <a class="back" href="{{ url_for('record', record_id=from_record.id) if from_record else url_for('stories') }}">Back</a>
+    {% if editing %}
+      <a class="back" href="{{ url_for('story', story_id=editing.id) }}">Back</a>
+    {% else %}
+      <a class="back" href="{{ url_for('record', record_id=from_record.id) if from_record else url_for('stories') }}">Back</a>
+    {% endif %}
   </header>
 
   <main>
 
     <section aria-labelledby="write-heading">
-      <p class="eyebrow">Write a story</p>
-      <h1 id="write-heading">Put it in writing.</h1>
-      <p class="lead">Write it the way you'd tell it at the kitchen table. You can add more later.</p>
+      {% if editing %}
+        <p class="eyebrow">Edit story</p>
+        <h1 id="write-heading">{{ editing.title }}</h1>
+        <p class="lead">Fix a detail, add what you've remembered since, or change who it's about.
+          {%- if editing.audio %} The recording stays as it is.{% endif %}</p>
+      {% else %}
+        <p class="eyebrow">Write a story</p>
+        <h1 id="write-heading">Put it in writing.</h1>
+        <p class="lead">Write it the way you'd tell it at the kitchen table. You can add more later.</p>
+      {% endif %}
     </section>
 
-    <form action="{{ url_for('write') }}" method="post" enctype="multipart/form-data">
+    <form action="{{ url_for('edit_story', story_id=editing.id) if editing else url_for('write') }}" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
 
@@ -37,9 +48,11 @@
       </div>
 
       <div>
-        <label for="story">Your story</label>
+        <label for="story">{{ "Transcript" if editing and editing.type == "voice" else "Your story" }}</label>
         <textarea id="story" name="story" rows="12" placeholder="Start with what you remember most." required>{{ form.story }}</textarea>
-        <p>Leave a blank line between paragraphs.</p>
+        <p>Leave a blank line between paragraphs.
+          {%- if editing and "](" in (form.story or "") %} Words like [Twin Zephyr](ruth-ticket) are highlighted details
+          that link to a record. Keep the brackets to keep the link.{% endif %}</p>
       </div>
 
       </div>
@@ -66,16 +79,20 @@
       </fieldset>
 
       <div>
-        <label for="photo">Add a photo (optional)</label>
+        <label for="photo">{{ "Replace the photo" if editing and editing.photo else "Add a photo (optional)" }}</label>
         <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/gif,image/webp">
       </div>
 
-      <button type="submit">Save story</button>
+      <button type="submit">{{ "Save changes" if editing else "Save story" }}</button>
 
       </div>
     </form>
 
-    <p class="fine-print">Easier to say it out loud? <a href="{{ url_for('add_memory', storyteller='me') }}">Record it instead</a></p>
+    {% if editing %}
+      <p class="fine-print"><a href="{{ url_for('delete_story', story_id=editing.id) }}">Delete this story</a></p>
+    {% else %}
+      <p class="fine-print">Easier to say it out loud? <a href="{{ url_for('add_memory', storyteller='me') }}">Record it instead</a></p>
+    {% endif %}
 
   </main>
 

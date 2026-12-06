@@ -3245,3 +3245,31 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   flex-basis: 100%;
   margin: 1rem 0;
 }
+
+
+/* ---------- Deleting a story ---------- */
+
+.delete-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.delete-actions .button {
+  width: auto;
+  margin: 0;
+}
+
+.button-danger {
+  border-color: #a8392a;
+  background: #a8392a;
+  color: #fff;
+}
+
+.button-danger:hover {
+  background: #8a2d21;
+}
+
+.page-story .header-actions {
+  align-items: center;
+}

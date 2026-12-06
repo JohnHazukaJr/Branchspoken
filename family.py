@@ -59,6 +59,16 @@ def can_edit_person(person_id):
     return person_id == VIEWER_ID or can_add_relatives(person_id)
 
 
+def can_edit_story(story_id):
+    """Whoever told the story, or a Keeper or Editor of a tree it's about."""
+    story = STORIES.get(story_id)
+    if not story or not can_see_story(story_id):
+        return False
+    if story["teller"] == VIEWER_ID:
+        return True
+    return any(can_add_relatives(pid) for pid in story["subjects"] if can_see(pid))
+
+
 def unplaced_members(family_id, exclude=()):
     """Members who aren't drawn on the tree yet, like an accepted invite, to place as a relative."""
     on_tree = tree_people(family_id)
