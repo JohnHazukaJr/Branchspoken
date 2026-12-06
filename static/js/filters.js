@@ -24,9 +24,19 @@ function typeFromLink(link) {
 
 let emptyMessage = null;
 
+// what an item can be found by: stories list their people and place in data-search
+function searchTextOf(item) {
+  return (item.dataset.search || item.textContent).toLowerCase();
+}
+
 function showEmptyMessage(show) {
   if (items.length === 0) return;
 
+  // the stories page draws its own message, the archive gets one made here
+  const after = items[0].parentElement.nextElementSibling;
+  if (!emptyMessage && after && after.classList.contains('empty-message')) {
+    emptyMessage = after;
+  }
   if (!emptyMessage) {
     emptyMessage = document.createElement('p');
     emptyMessage.className = 'empty-message';
@@ -38,11 +48,13 @@ function showEmptyMessage(show) {
 
 function applyFilters() {
   const search = currentSearch.trim().toLowerCase();
+  const words = search.split(/\s+/).filter(Boolean);
   let visible = 0;
 
   items.forEach((item) => {
     const matchesType = currentType === '' || typeOf(item) === currentType;
-    const matchesSearch = search === '' || item.textContent.toLowerCase().includes(search);
+    const text = searchTextOf(item);
+    const matchesSearch = words.every((word) => text.includes(word));
     item.hidden = !(matchesType && matchesSearch);
     if (!item.hidden) visible++;
   });

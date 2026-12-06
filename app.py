@@ -416,7 +416,18 @@ def stories():
     place = fam.PLACES.get(request.args.get("place"))
     if place:
         story_list = [s for s in story_list if s.get("place") == request.args["place"]]
-    return render_template("stories.html", stories=story_list, place=place,
+
+    # stories that don't match stay on the page, hidden, so filters.js can show them again
+    story_type = request.args.get("type", "")
+    story_type = story_type if story_type in fam.STORY_TYPES else ""
+    search = request.args.get("q", "").strip()[:100]
+    for s in story_list:
+        s["search"] = fam.search_text(s)
+        s["hidden"] = not fam.story_matches(s, story_type, search)
+    shown = len([s for s in story_list if not s["hidden"]])
+
+    return render_template("stories.html", stories=story_list, place=place, story_type=story_type,
+                           types=fam.STORY_TYPES, search=search, shown=shown,
                            total=len(fam.all_stories()), teller_count=len(fam.storytellers()))
 
 

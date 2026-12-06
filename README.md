@@ -152,7 +152,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-They cover signing up and in, joining from an invite, relationship words, privacy between families, saving, editing and deleting stories, adding, editing and removing relatives, CSRF tokens, rate limits and invite codes.
+They cover signing up and in, joining from an invite, relationship words, privacy between families, saving, editing, deleting and searching stories, adding, editing and removing relatives, CSRF tokens, rate limits and invite codes.
 
 ## Security
 

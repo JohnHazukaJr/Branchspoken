@@ -10,7 +10,7 @@
 
 {# one row in a list of stories, with its colored type tile #}
 {% macro story_row(s, show_era=true) %}
-  <li>
+  <li{% if s.search %} data-search="{{ s.search }}"{% endif %}{% if s.hidden %} hidden{% endif %}>
     <article>
       <p class="type type-{{ s.type }}">{{ s.type|capitalize }}</p>
       <h3><a href="{{ url_for('story', story_id=s.id) }}">{{ s.title }}</a></h3>

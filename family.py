@@ -260,6 +260,28 @@ def all_stories():
     return [get_story(sid) for sid in ids if can_see_story(sid)]
 
 
+STORY_TYPES = ["voice", "photo", "record", "text"]
+
+
+def search_text(story):
+    """What a story can be found by: its title, people, place and when it happened."""
+    people = [p["name"] for p in story["subjects"]]
+    if story["teller"]:
+        people.append(story["teller"]["name"])
+    place = PLACES.get(story.get("place"))
+    words = [story["title"], *people, place["name"] if place else "",
+             story.get("era") or "", str(story.get("year") or "")]
+    return " ".join(w for w in words if w).lower()
+
+
+def story_matches(story, story_type="", search=""):
+    """True if the story is of that type and has every word searched for."""
+    if story_type and story["type"] != story_type:
+        return False
+    text = search_text(story)
+    return all(word in text for word in search.lower().split())
+
+
 def stories_about(*person_ids):
     wanted = set(person_ids)
     return [s for s in all_stories() if wanted & {p["id"] for p in s["subjects"]}]

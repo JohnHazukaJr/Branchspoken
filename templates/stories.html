@@ -22,16 +22,23 @@
       {% endif %}
     </header>
 
+    {# keep the place, type and search when moving between filters #}
+    {% set place_id = request.args.place if place else none %}
+
     <form class="search" action="{{ url_for('stories') }}" method="get" role="search">
       <label class="visually-hidden" for="q">Search stories</label>
-      <input type="search" id="q" name="q" placeholder="Search by name, place or year">
+      <input type="search" id="q" name="q" value="{{ search }}" placeholder="Search by name, place or year">
+      {% if place_id %}<input type="hidden" name="place" value="{{ place_id }}">{% endif %}
+      {% if story_type %}<input type="hidden" name="type" value="{{ story_type }}">{% endif %}
       <button class="button button-small" type="submit">Search</button>
     </form>
 
     <nav class="filters" aria-label="Filter stories">
-      <a href="{{ url_for('stories') }}" aria-current="page">All</a>
-      {% for type in ["voice", "photo", "record", "text"] %}
-        <a href="{{ url_for('stories', type=type) }}">{{ type|capitalize }}</a>
+      <a href="{{ url_for('stories', place=place_id, q=search or none) }}"
+         {%- if not story_type %} aria-current="page"{% endif %}>All</a>
+      {% for type in types %}
+        <a href="{{ url_for('stories', type=type, place=place_id, q=search or none) }}"
+           {%- if story_type == type %} aria-current="page"{% endif %}>{{ type|capitalize }}</a>
       {% endfor %}
     </nav>
 
@@ -55,11 +62,18 @@
         <ul class="story-list">
           {% for s in stories %}{{ story_row(s) }}{% endfor %}
         </ul>
+        <p class="empty-message"{% if shown %} hidden{% endif %}>Nothing matches yet. Try another search, or add a memory.</p>
       {% else %}
         <p class="empty-message">No stories from here yet.</p>
       {% endif %}
 
-      <p class="meta showing">Showing all {{ stories|length }}</p>
+      <p class="meta showing">
+        {%- if story_type or search -%}
+          {{ shown }} matching {{ "story" if shown == 1 else "stories" }}
+        {%- else -%}
+          Showing all {{ shown }}
+        {%- endif -%}
+      </p>
     </section>
 
   </main>
