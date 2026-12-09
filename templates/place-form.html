@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+
+{% block title %}{{ "Edit " ~ place.name if place else "Add a place" }} | Branch Spoken{% endblock %}
+{% block body_class %}page-write page-place-form{% endblock %}
+
+{% block scripts %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+  <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/map.js') }}" defer></script>
+{% endblock %}
+
+{% block tabbar %}{% endblock %}
+
+{% block content %}
+
+  <header>
+    <a class="back" href="{{ url_for('family_map') }}{% if place %}#{{ place.id }}{% endif %}">Back</a>
+  </header>
+
+  <main>
+
+    <section aria-labelledby="form-heading">
+      <p class="eyebrow">The map</p>
+      <h1 id="form-heading">{{ "Edit " ~ place.name if place else "Add a place" }}</h1>
+      <p class="lead">A town the family lived in, the village they left, the city where two branches met.</p>
+    </section>
+
+    <form action="{{ url_for('edit_place', place_id=place.id) if place else url_for('add_place') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+
+      <div class="write-main">
+
+        <div>
+          <label for="name">Place</label>
+          <input type="text" id="name" name="name" placeholder="Boston, Massachusetts" value="{{ form.name }}" maxlength="80" required>
+        </div>
+
+        <fieldset class="pin-fieldset" id="pin">
+          <legend>Where is it on the map?</legend>
+
+          <div class="town-search">
+            <label class="visually-hidden" for="town-search">Find the town</label>
+            <input type="search" id="town-search" placeholder="Find the town, like Galway, Ireland" autocomplete="off">
+            <button class="button button-small" type="button" id="town-find">Find</button>
+          </div>
+          <ul class="town-results" id="town-results"></ul>
+
+          <div class="pin-picker" id="pin-picker" aria-label="Map: tap to put the pin there"></div>
+          <p class="meta" id="pin-status" aria-live="polite">
+            {{- "Pinned. Drag the pin or tap the map to move it." if form.lat else "Find the town, or tap the map where it is." -}}
+          </p>
+
+          <div class="write-pair">
+            <div>
+              <label for="lat">Latitude</label>
+              <input type="text" id="lat" name="lat" inputmode="decimal" value="{{ form.lat }}" placeholder="42.36">
+            </div>
+            <div>
+              <label for="lng">Longitude</label>
+              <input type="text" id="lng" name="lng" inputmode="decimal" value="{{ form.lng }}" placeholder="-71.06">
+            </div>
+          </div>
+          <button class="button button-outline button-small" type="button" id="clear-pin">Take the pin off the map</button>
+          <p class="fine-print">Town search and map pictures come from OpenStreetMap.</p>
+        </fieldset>
+
+      </div>
+
+      <div class="write-side">
+
+        <div>
+          <label for="short">Short name on the map</label>
+          <input type="text" id="short" name="short" placeholder="Boston" value="{{ form.short }}" maxlength="40">
+        </div>
+
+        <div class="write-pair">
+          <div>
+            <label for="families">Who lived there?</label>
+            <input type="text" id="families" name="families" placeholder="Sullivan &amp; Keane" value="{{ form.families }}" maxlength="80">
+          </div>
+          <div>
+            <label for="years">When?</label>
+            <input type="text" id="years" name="years" placeholder="1909–1967" value="{{ form.years }}" maxlength="40">
+          </div>
+        </div>
+
+        {% if sides|length > 1 %}
+          <div>
+            <label for="side">Whose side of the family?</label>
+            <select id="side" name="side">
+              {% for value, label in sides %}
+                <option value="{{ value }}"{% if form.side == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
+
+        <button type="submit">{{ "Save changes" if place else "Add to the map" }}</button>
+        {% if place %}
+          <p class="fine-print"><a href="{{ url_for('delete_place', place_id=place.id) }}">Remove from the map</a></p>
+        {% endif %}
+      </div>
+    </form>
+
+  </main>
+
+{% endblock %}

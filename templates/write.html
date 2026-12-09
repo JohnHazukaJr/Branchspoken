@@ -25,8 +25,7 @@
       {% if editing %}
         <p class="eyebrow">Edit story</p>
         <h1 id="write-heading">{{ editing.title }}</h1>
-        <p class="lead">Fix a detail, add what you've remembered since, or change who it's about.
-          {%- if editing.audio %} The recording stays as it is.{% endif %}</p>
+        <p class="lead">Fix a detail, add what you've remembered since, or change who it's about.</p>
       {% else %}
         <p class="eyebrow">Write a story</p>
         <h1 id="write-heading">Put it in writing.</h1>
@@ -55,9 +54,24 @@
         <label for="story">{{ "Transcript" if editing and editing.type == "voice" else "Your story" }}</label>
         <textarea id="story" name="story" rows="12" placeholder="Start with what you remember most." required>{{ form.story }}</textarea>
         <p>Leave a blank line between paragraphs.
-          {%- if editing and "](" in (form.story or "") %} Words like [Twin Zephyr](ruth-ticket) are highlighted details
-          that link to a record. Keep the brackets to keep the link.{% endif %}</p>
+          {%- if records %} Words like [Twin Zephyr](ruth-ticket) are highlighted details
+          that link to something in the shoebox. Keep the brackets to keep the link.{% endif %}</p>
       </div>
+
+      {% if records %}
+        <div class="record-linker" hidden>
+          <label for="link-record">Link words to the shoebox</label>
+          <div class="inline-field">
+            <select id="link-record">
+              {% for r in records %}
+                <option value="{{ r.id }}">{{ r.title }}{% if r.year %}, {{ r.year }}{% endif %}</option>
+              {% endfor %}
+            </select>
+            <button class="button button-small button-outline" type="button" id="link-words">Link</button>
+          </div>
+          <p class="meta">Select some words in the story first, then pick what they're about.</p>
+        </div>
+      {% endif %}
 
       </div>
 
@@ -85,7 +99,23 @@
       <div>
         <label for="photo">{{ "Replace the photo" if editing and editing.photo else "Add a photo (optional)" }}</label>
         <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/gif,image/webp">
+        {% if editing and editing.photo %}
+          <p class="checkbox-row"><input type="checkbox" id="remove-photo" name="remove_photo" value="1">
+            <label for="remove-photo">Remove the photo</label></p>
+        {% endif %}
       </div>
+
+      {% if editing and editing.type != "record" %}
+        <div>
+          <label for="audio">{{ "Replace the recording" if editing.audio else "Add a recording (optional)" }}</label>
+          <input type="file" id="audio" name="audio" accept="audio/*">
+          <input type="hidden" id="duration" name="duration" value="">
+          {% if editing.audio %}
+            <p class="checkbox-row"><input type="checkbox" id="remove-audio" name="remove_audio" value="1">
+              <label for="remove-audio">Remove the recording and keep the words</label></p>
+          {% endif %}
+        </div>
+      {% endif %}
 
       <button type="submit">{{ "Save changes" if editing else "Save story" }}</button>
 

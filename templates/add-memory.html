@@ -54,9 +54,6 @@
           {% endfor %}
           <option value="me"{% if chosen == "me" %} selected{% endif %}>Me, I'm telling it myself</option>
         </select>
-        {% if request.args.reply %}
-          <input type="hidden" name="reply" value="{{ request.args.reply }}">
-        {% endif %}
       </section>
 
       <section class="question" aria-labelledby="question-heading" data-questions="{{ questions|tojson|forceescape }}">
@@ -74,9 +71,18 @@
         <button class="record-button" type="button" aria-pressed="false">Start recording</button>
         <p class="record-status" aria-live="polite">Tap to start recording.</p>
 
+        {% if kept_audio %}
+          <div class="kept-recording">
+            <p>Your recording is saved and will go with the story.</p>
+            <audio controls src="{{ kept_audio|media_url }}"></audio>
+            <p class="meta">Record again or upload another file to use that instead.</p>
+          </div>
+          <input type="hidden" name="kept_audio" value="{{ kept_audio }}">
+        {% endif %}
+
         <label for="audio">Or upload a recording</label>
         <input type="file" id="audio" name="audio" accept="audio/*">
-        <input type="hidden" id="duration" name="duration" value="">
+        <input type="hidden" id="duration" name="duration" value="{{ form.duration }}">
       </section>
 
       </div>

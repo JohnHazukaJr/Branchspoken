@@ -7,8 +7,7 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
   const label = button.textContent;
 
   button.addEventListener('click', async () => {
-    let text = field.value;
-    if (field.id === 'invite-url') text = 'https://' + text;
+    const text = field.value;
 
     try {
       await navigator.clipboard.writeText(text);

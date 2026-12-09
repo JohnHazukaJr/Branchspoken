@@ -3,41 +3,55 @@
 {% block title %}Map | Branch Spoken{% endblock %}
 {% block body_class %}page-map{% endblock %}
 
+{% block scripts %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+  <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/map.js') }}" defer></script>
+{% endblock %}
+
 {% block content %}
 
   <main>
 
     <figure class="map-view" aria-label="Map of where the family comes from">
-
-      <svg class="journeys" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        {% for j in journeys %}
-          <path class="journey-{{ j.side }}" d="{{ j.path }}" />
-        {% endfor %}
-      </svg>
-
-      <ul class="pins">
-        {% for p in places if p.x is not none %}
-          <li class="pin pin-{{ 'home' if p.side == 'both' else p.side }}" style="--x: {{ p.x }}%; --y: {{ p.y }}%;">
-            <a href="#{{ p.id }}">{{ p.short }}</a>
-          </li>
-        {% endfor %}
-      </ul>
-
+      <div id="family-map" class="family-map" data-map="{{ map_data|tojson|forceescape }}"></div>
+      {% if not map_data.pins %}
+        <figcaption class="map-empty">
+          {%- if can_add %}Pin the towns your family has called home, and they'll show up here.
+          {%- else %}No places are pinned yet.{% endif -%}
+        </figcaption>
+      {% endif %}
     </figure>
 
     <section class="sheet" aria-labelledby="places-heading">
-      <h1 id="places-heading">Where you come from</h1>
-      <p class="meta">
-        {{ summary.homelands }} homelands &middot; {{ summary.journeys }} journeys &middot;
-        about {{ "{:,}".format(summary.miles) }} miles
-      </p>
+      <div class="page-head map-head">
+        <div>
+          <h1 id="places-heading">Where you come from</h1>
+          <p class="meta">
+            {{ summary.homelands }} {{ "homeland" if summary.homelands == 1 else "homelands" }} &middot;
+            {{ summary.journeys }} {{ "journey" if summary.journeys == 1 else "journeys" }}
+            {%- if summary.miles %} &middot; about {{ "{:,}".format(summary.miles) }} miles{% endif %}
+          </p>
+        </div>
+        {% if can_add %}
+          <a class="button button-small" href="{{ url_for('add_place') }}">Add a place</a>
+        {% endif %}
+      </div>
 
       <ul class="place-list">
         {% for p in places %}
-          <li class="place-{{ 'home' if p.side == 'both' else p.side }}" id="{{ p.id }}">
+          <li class="place-{{ 'home' if p.side|side_class == 'both' else p.side|side_class }}" id="{{ p.id }}">
             <div>
               <h2>{{ p.name }}</h2>
               <p>{{ [p.families, p.years]|select|join(" · ") or "Added from a story" }}</p>
+              {% if p.can_edit %}
+                <p class="edit-links">
+                  {%- if not p.pinned %}<a href="{{ url_for('edit_place', place_id=p.id) }}#pin">Pin it on the map</a> &middot; {% endif -%}
+                  <a href="{{ url_for('edit_place', place_id=p.id) }}" aria-label="Edit {{ p.name }}">Edit</a>
+                </p>
+              {% elif not p.pinned %}
+                <p class="meta">Not on the map yet</p>
+              {% endif %}
             </div>
             {% if p.story_count %}
               <a href="{{ url_for('stories', place=p.id) }}">{{ p.story_count }} {{ "story" if p.story_count == 1 else "stories" }}</a>
@@ -48,19 +62,38 @@
         {% endfor %}
       </ul>
 
-      <h2 class="eyebrow" id="journeys-heading">Journeys</h2>
+      {% if not places %}
+        <p class="empty-message">When a story says where it happened, that place is added here.</p>
+      {% endif %}
+
+      <div class="page-head map-head">
+        <h2 class="eyebrow" id="journeys-heading">Journeys</h2>
+        {% if can_add and places|length > 1 %}
+          <a class="button button-small button-outline" href="{{ url_for('add_journey') }}">Add a journey</a>
+        {% endif %}
+      </div>
       <ol class="journey-list" aria-labelledby="journeys-heading">
         {% for j in journeys %}
           <li>
             <time datetime="{{ j.year }}">{{ j.year }}</time>
-            {% if j.story %}
-              <a href="{{ url_for('story', story_id=j.story.id) }}">{{ j.text }}</a>
-            {% else %}
-              {{ j.text }}
-            {% endif %}
+            <span>
+              {% if j.story %}
+                <a href="{{ url_for('story', story_id=j.story.id) }}">{{ j.text }}</a>
+              {% else %}
+                {{ j.text }}
+              {% endif %}
+              <span class="meta">{{ j.start.short }} to {{ j.end.short }}
+                {%- if j.miles %}, about {{ "{:,}".format(j.miles) }} miles{% endif %}</span>
+              {% if j.can_edit %}
+                <a class="edit-link" href="{{ url_for('edit_journey', journey_id=j.id) }}" aria-label="Edit {{ j.text }}">Edit</a>
+              {% endif %}
+            </span>
           </li>
         {% endfor %}
       </ol>
+      {% if not journeys %}
+        <p class="meta">No journeys yet.{% if can_add and places|length > 1 %} Add one to draw it on the map.{% endif %}</p>
+      {% endif %}
     </section>
 
   </main>

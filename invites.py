@@ -79,8 +79,9 @@ def create_invite(family_id, inviter_id, name, relationship, contact, on_tree=()
     return person_id
 
 
-def get_invite(family_id, person_id, viewer_id):
-    """A pending invite the viewer sent, with ready-made email and text links."""
+def get_invite(family_id, person_id, viewer_id, join_url):
+    """A pending invite the viewer sent, with ready-made email and text links.
+    join_url is this site's join page, like https://example.com/join."""
     with get_db().cursor() as cur:
         cur.execute(
             """SELECT m.*, p.first_name, p.last_name, f.name AS family_name, f.invite_code
@@ -93,10 +94,10 @@ def get_invite(family_id, person_id, viewer_id):
     if not invite:
         return None
 
-    link = f"branchspoken.com/join?code={invite['invite_code']}"
+    link = f"{join_url}?code={invite['invite_code']}"
     message = (f"Hi {invite['first_name']}, I added you to {invite['family_name']} on Branch Spoken, "
                f"where our family keeps the stories we tell about each other. "
-               f"Join with this link and the name {invite['first_name']} {invite['last_name']}: https://{link}")
+               f"Join with this link and the name {invite['first_name']} {invite['last_name']}: {link}")
     contact = invite["invited_contact"]
     if "@" in contact:
         send_link = f"mailto:{quote(contact)}?subject={quote('Join our family tree')}&body={quote(message)}"
@@ -104,7 +105,8 @@ def get_invite(family_id, person_id, viewer_id):
     else:
         send_link = f"sms:{re.sub(r'[^0-9+]', '', contact)}?&body={quote(message)}"
         send_label = "Send by text"
-    return dict(invite, link=link, message=message, send_link=send_link, send_label=send_label)
+    return dict(invite, link=link, message=message, send_link=send_link, send_label=send_label,
+                email=contact if "@" in contact else None)
 
 
 def cancel_invite(family_id, person_id, viewer_id, viewer_is_keeper):

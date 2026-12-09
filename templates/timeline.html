@@ -12,20 +12,28 @@
   <main>
 
     <section aria-labelledby="timeline-heading">
-      <p class="eyebrow">Timeline</p>
-      <h1 id="timeline-heading">{{ title }}</h1>
+      <div class="page-head timeline-head">
+        <div>
+          <p class="eyebrow">Timeline</p>
+          <h1 id="timeline-heading">{{ title }}</h1>
+        </div>
+        {% if can_add %}
+          <a class="button button-small" href="{{ url_for('add_event') }}">Add a moment</a>
+        {% endif %}
+      </div>
 
       {% if sides %}
         <div class="timeline-heads">
           {% for side, name in sides %}
-            <p class="side-{{ side }}">{{ name }}</p>
+            <p class="side-{{ side|side_class }}">{{ name }}</p>
           {% endfor %}
         </div>
       {% endif %}
 
       <ol class="timeline">
         {% for e in entries %}
-          <li class="side-{{ e.side }}"{% if e.anchor %} id="{{ e.anchor }}"{% endif %}>
+          <li class="side-{{ e.side|side_class }}{% if e.anchor %} anchored{% endif %}"
+              {%- if e.anchor %} id="{{ e.anchor }}"{% elif e.id %} id="event-{{ e.id }}"{% endif %}>
             <time datetime="{{ e.year }}">{{ e.year }}</time>
             <div class="event">
               <h2>
@@ -38,6 +46,9 @@
                 {%- endif -%}
               </h2>
               <p>{{ e.note or "" }}</p>
+              {% if e.can_edit %}
+                <a class="edit-link" href="{{ url_for('edit_event', event_id=e.id) }}" aria-label="Edit {{ e.title }}">Edit</a>
+              {% endif %}
             </div>
           </li>
         {% endfor %}

@@ -106,7 +106,7 @@ def load_family_data():
     stories = {}
     for row in _rows("SELECT * FROM stories ORDER BY added DESC, id"):
         story = {
-            "title": row["title"], "type": row["type"], "teller": row["teller_id"],
+            "family": row["family_id"], "title": row["title"], "type": row["type"], "teller": row["teller_id"],
             "subjects": [], "records": [],
             "era": row["era"], "year": row["year"], "place": row["place_id"],
             "added": row["added"].isoformat(), "excerpt": row["excerpt"],
@@ -124,21 +124,22 @@ def load_family_data():
         stories[row["story_id"]]["records"].append(row["record_id"])
 
     places = {}
-    for row in _rows("SELECT * FROM places ORDER BY map_x DESC NULLS LAST, name"):
+    # east to west, roughly the way families travelled
+    for row in _rows("SELECT * FROM places ORDER BY lng DESC NULLS LAST, name"):
         places[row["id"]] = {
             "family": row["family_id"], "name": row["name"], "short": row["short_name"], "side": row["side"],
-            "families": row["families"], "years": row["years"], "x": row["map_x"], "y": row["map_y"],
+            "families": row["families"], "years": row["years"], "lat": row["lat"], "lng": row["lng"],
         }
 
     journeys = [
-        {"family": r["family_id"], "year": r["year"], "from": r["from_place"], "to": r["to_place"], "side": r["side"],
-         "text": r["text"], "story": r["story_id"], "path": r["path"]}
-        for r in _rows("SELECT * FROM journeys ORDER BY year")
+        {"id": r["id"], "family": r["family_id"], "year": r["year"], "from": r["from_place"], "to": r["to_place"],
+         "side": r["side"], "text": r["text"], "story": r["story_id"]}
+        for r in _rows("SELECT * FROM journeys ORDER BY year, id")
     ]
 
     events = []
-    for r in _rows("SELECT * FROM events ORDER BY year"):
-        event = {"family": r["family_id"], "year": r["year"], "title": r["title"], "side": r["side"]}
+    for r in _rows("SELECT * FROM events ORDER BY year, id"):
+        event = {"id": r["id"], "family": r["family_id"], "year": r["year"], "title": r["title"], "side": r["side"]}
         for column in ["story", "note", "anchor"]:
             value = r["story_id"] if column == "story" else r[column]
             if value:
@@ -152,9 +153,12 @@ def load_family_data():
     ]
 
     questions = [r["text"] for r in _rows("SELECT text FROM questions ORDER BY position")]
+    family_questions = {}
+    for r in _rows("SELECT * FROM family_questions ORDER BY family_id, position, id"):
+        family_questions.setdefault(r["family_id"], []).append({"id": r["id"], "text": r["text"]})
 
     return {
         "PEOPLE": people, "FAMILIES": families, "STORIES": stories, "RECORDS": records,
         "PLACES": places, "JOURNEYS": journeys, "EVENTS": events, "MEMBERS": members,
-        "QUESTIONS": questions,
+        "QUESTIONS": questions, "FAMILY_QUESTIONS": family_questions,
     }

@@ -278,6 +278,7 @@ input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="number"],
+input[type="search"],
 select,
 textarea {
   width: 100%;
@@ -1596,12 +1597,12 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   text-transform: uppercase;
 }
 
-.timeline-heads .side-sullivan {
+.timeline-heads .side-a {
   text-align: right;
   color: var(--green);
 }
 
-.timeline-heads .side-miller {
+.timeline-heads .side-b {
   color: var(--blue);
 }
 
@@ -1652,13 +1653,13 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   background: var(--paper);
 }
 
-.side-sullivan .event {
+.side-a .event {
   grid-column: 1;
   border-right: 3px solid var(--green);
   text-align: right;
 }
 
-.side-miller .event {
+.side-b .event {
   grid-column: 3;
   border-left: 3px solid var(--blue);
 }
@@ -1705,7 +1706,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   text-align: center;
 }
 
-.side-both#married-1994 .event {
+.side-both.anchored .event {
   border-width: 2px;
   background: var(--peach);
 }
@@ -1746,82 +1747,126 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   padding-bottom: 7rem;
 }
 
-/* soft placeholder map: ocean, two pieces of land, a light hatch */
+/* the map itself: OpenStreetMap, drawn by Leaflet */
 .map-view {
   margin: 0 calc(var(--gutter) * -1);
   border-radius: 0;
   aspect-ratio: 1 / 1;
-  background:
-    repeating-linear-gradient(135deg, rgb(255 255 255 / 0.18) 0 2px, transparent 2px 12px),
-    radial-gradient(ellipse 9% 11% at 84% 28%, #e8dfcf 0 95%, transparent 100%),
-    radial-gradient(ellipse 48% 42% at 30% 50%, #e8dfcf 0 95%, transparent 100%),
-    #d9e3e6;
+  background: #d9e3e6;
 }
 
-.journeys {
+.family-map {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
+  z-index: 0;
+  font-family: var(--sans, inherit);
 }
 
-.journeys path {
+/* calmer tiles, closer to the cream pages */
+.family-map .leaflet-tile-pane,
+.pin-picker .leaflet-tile-pane {
+  filter: sepia(0.25) saturate(0.8) brightness(1.03);
+}
+
+.map-empty {
+  left: 50%;
+  right: auto;
+  bottom: 50%;
+  z-index: 500;
+  width: min(80%, 22rem);
+  transform: translate(-50%, 50%);
+  text-align: center;
+}
+
+.journey {
   fill: none;
-  stroke-width: 2;
-  stroke-dasharray: 6 5;
   stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
 }
 
-.journey-sullivan { stroke: var(--green); }
-.journey-miller { stroke: var(--blue); }
+.journey-a { stroke: var(--green); }
+.journey-b { stroke: var(--blue); }
+.journey-both { stroke: var(--terracotta); }
 
-.pins {
+.map-pin {
+  stroke: #fff;
+  fill: var(--ink);
+}
+
+.map-pin-a { fill: var(--green); }
+.map-pin-b { fill: var(--blue); }
+
+.leaflet-tooltip.map-label {
+  padding: 0.15rem 0.55rem;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: 0 1px 4px rgb(43 38 34 / 0.2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.leaflet-tooltip.map-label::before {
+  display: none;
+}
+
+.leaflet-popup-content a {
+  color: var(--terracotta-dark);
+  font-weight: 600;
+}
+
+/* the pin you move on the place form */
+.picker-pin {
+  border: 4px solid #fff;
+  border-radius: 50%;
+  background: var(--terracotta);
+  box-shadow: 0 2px 6px rgb(43 38 34 / 0.35);
+}
+
+.pin-fieldset {
   margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pin-fieldset legend {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.pin-picker {
+  height: 18rem;
+  margin: 0.75rem 0 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: #d9e3e6;
+}
+
+.town-search,
+.inline-field {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.town-search input,
+.inline-field input,
+.inline-field select {
+  flex: 1;
+  min-width: 0;
+}
+
+.town-results {
+  margin: 0.5rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.pin {
-  --pin: var(--ink);
-  position: absolute;
-  left: var(--x);
-  top: var(--y);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  transform: translate(-50%, -0.5rem);
-}
-
-.pin::before {
-  content: "";
-  width: 1rem;
-  height: 1rem;
-  margin-bottom: 0.3rem;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  background: var(--pin);
-  box-shadow: 0 2px 6px rgb(43 38 34 / 0.3);
-}
-
-.pin-sullivan { --pin: var(--green); }
-.pin-miller { --pin: var(--blue); }
-.pin-home { --pin: var(--ink); }
-
-.pin a {
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 1px 4px rgb(43 38 34 / 0.15);
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.pin a:hover {
-  color: var(--pin);
+.town-results button {
+  width: 100%;
+  margin-bottom: 0.35rem;
+  text-align: left;
+  white-space: normal;
 }
 
 /* bottom sheet that sits over the map */
@@ -1869,8 +1914,8 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   scroll-margin-top: 1rem;
 }
 
-.place-list .place-sullivan { --pin: var(--green); }
-.place-list .place-miller { --pin: var(--blue); }
+.place-list .place-a { --pin: var(--green); }
+.place-list .place-b { --pin: var(--blue); }
 
 .place-list li::before {
   content: "";
@@ -1923,6 +1968,11 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   gap: 0.85rem;
   margin-bottom: 0.65rem;
   font-size: 0.92rem;
+}
+
+.journey-list .meta {
+  display: block;
+  font-size: 0.78rem;
 }
 
 .journey-list time {
@@ -2713,7 +2763,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     padding-left: 3.25rem;
   }
 
-  .timeline-heads .side-sullivan { text-align: left; }
+  .timeline-heads .side-a { text-align: left; }
 
   .timeline::before {
     left: 1.6rem;
@@ -2732,8 +2782,8 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     padding: 0.2rem 0;
   }
 
-  .side-sullivan .event,
-  .side-miller .event,
+  .side-a .event,
+  .side-b .event,
   .side-both .event {
     grid-column: 2;
     grid-row: 1;
@@ -2741,7 +2791,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     text-align: left;
   }
 
-  .side-sullivan .event {
+  .side-a .event {
     border-right: 1px solid var(--line);
     border-left: 3px solid var(--green);
   }
@@ -3529,4 +3579,160 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 
 .page-story .header-actions {
   align-items: center;
+}
+
+
+/* ==========================================================
+   Keeping the tree up to date: edit links, settings, fallbacks
+   ========================================================== */
+
+.timeline-head,
+.map-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.timeline-head h1 {
+  margin-bottom: 0;
+}
+
+.map-head .eyebrow {
+  margin: 0;
+}
+
+.edit-link,
+.edit-links a {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--terracotta-dark);
+}
+
+.event .edit-link {
+  display: inline-block;
+  margin-top: 0.25rem;
+}
+
+.journey-list .edit-link {
+  margin-left: 0.25rem;
+}
+
+.edit-links {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.danger-zone {
+  margin-top: 1.5rem;
+}
+
+.checkbox-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0 0;
+}
+
+.checkbox-row input {
+  width: auto;
+  margin: 0;
+}
+
+.checkbox-row label {
+  margin: 0;
+  font-weight: 400;
+}
+
+.record-linker {
+  margin: 1rem 0 0;
+}
+
+.tree-settings {
+  margin: 2rem 0;
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: var(--paper);
+}
+
+.tree-settings form + form {
+  margin-top: 1.25rem;
+}
+
+.tree-settings textarea {
+  width: 100%;
+}
+
+.form-message {
+  padding: 0.6rem 0.85rem;
+  border-radius: 0.75rem;
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.kept-recording {
+  margin: 0.75rem 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 1rem;
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.kept-recording p {
+  margin: 0 0 0.5rem;
+}
+
+.kept-recording audio {
+  width: 100%;
+}
+
+/* no photo of them yet: their initials on the hatched paper */
+.portrait-initials {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--serif);
+  font-size: clamp(4rem, 22vw, 8rem);
+  color: rgb(122 111 102 / 0.55);
+  letter-spacing: 0.04em;
+}
+
+.media-missing {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  text-align: center;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  color: var(--muted);
+}
+
+figure .missing-media {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--muted);
+}
+
+.timeline-head .button,
+.map-head .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.town-search button,
+.inline-field button {
+  flex: none;
+  width: auto;
+  margin: 0;
 }

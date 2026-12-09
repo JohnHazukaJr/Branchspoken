@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+
+{% block title %}{{ "Edit journey" if journey else "Add a journey" }} | Branch Spoken{% endblock %}
+{% block body_class %}page-write page-journey-form{% endblock %}
+
+{% block tabbar %}{% endblock %}
+
+{% block content %}
+
+  <header>
+    <a class="back" href="{{ url_for('family_map') }}#journeys-heading">Back</a>
+  </header>
+
+  <main>
+
+    <section aria-labelledby="form-heading">
+      <p class="eyebrow">The map</p>
+      <h1 id="form-heading">{{ "Edit this journey" if journey else "Add a journey" }}</h1>
+      <p class="lead">Who left, where they went, and the year they made the trip.
+        Places without a pin are listed but the line isn't drawn until both ends are pinned.</p>
+    </section>
+
+    <form action="{{ url_for('edit_journey', journey_id=journey.id) if journey else url_for('add_journey') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+
+      <div class="write-main">
+
+        <div class="write-pair">
+          <div>
+            <label for="from">From</label>
+            <select id="from" name="from" required>
+              <option value="">Choose a place</option>
+              {% for p in places %}
+                <option value="{{ p.id }}"{% if form.from == p.id %} selected{% endif %}>{{ p.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label for="to">To</label>
+            <select id="to" name="to" required>
+              <option value="">Choose a place</option>
+              {% for p in places %}
+                <option value="{{ p.id }}"{% if form.to == p.id %} selected{% endif %}>{{ p.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <p class="fine-print">Missing a place? <a href="{{ url_for('add_place') }}">Add it to the map</a> first.</p>
+
+        <div>
+          <label for="text">Who travelled?</label>
+          <input type="text" id="text" name="text" placeholder="Ruth takes the train north to Minneapolis" value="{{ form.text }}" maxlength="160" required>
+        </div>
+
+        <div>
+          <label for="year">Year</label>
+          <input type="text" id="year" name="year" inputmode="numeric" pattern="[0-9]{4}" placeholder="1952" value="{{ form.year }}" maxlength="4" required>
+        </div>
+
+      </div>
+
+      <div class="write-side">
+
+        {% if sides|length > 1 %}
+          <div>
+            <label for="side">Whose side of the family?</label>
+            <select id="side" name="side">
+              {% for value, label in sides %}
+                <option value="{{ value }}"{% if form.side == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
+
+        {% if stories %}
+          <div>
+            <label for="story">The story that tells it (optional)</label>
+            <select id="story" name="story">
+              <option value="">No story yet</option>
+              {% for s in stories %}
+                <option value="{{ s.id }}"{% if form.story == s.id %} selected{% endif %}>{{ s.title }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        {% endif %}
+
+        <button type="submit">{{ "Save changes" if journey else "Add the journey" }}</button>
+      </div>
+    </form>
+
+    {% if journey %}
+      <form class="danger-zone" action="{{ url_for('delete_journey', journey_id=journey.id) }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button button-outline button-small" type="submit">Remove this journey</button>
+      </form>
+    {% endif %}
+
+  </main>
+
+{% endblock %}

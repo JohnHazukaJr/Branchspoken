@@ -290,37 +290,34 @@ RECORDS = {
 
 
 # ---------- Places and journeys (the map) ----------
-# x and y place the pin on the map, in percent
+# lat and lng place the pin on the map
 
 PLACES = {
     "county-clare": {
         "name": "County Clare, Ireland", "short": "County Clare", "side": "sullivan",
-        "families": "Sullivan & Keane", "years": "1880s–1909", "x": 84, "y": 28,
+        "families": "Sullivan & Keane", "years": "1880s–1909", "lat": 52.8436, "lng": -8.9864,
     },
     "boston": {
         "name": "Boston, Massachusetts", "short": "Boston", "side": "sullivan",
-        "families": "Sullivan & Keane", "years": "1909–1967", "x": 46, "y": 45,
+        "families": "Sullivan & Keane", "years": "1909–1967", "lat": 42.3601, "lng": -71.0589,
     },
     "springfield": {
         "name": "Springfield, Illinois", "short": "Springfield", "side": "miller",
-        "families": "Ruth's family", "years": "1931–1952", "x": 28, "y": 64,
+        "families": "Ruth's family", "years": "1931–1952", "lat": 39.7817, "lng": -89.6501,
     },
     "minneapolis": {
         "name": "Minneapolis, Minnesota", "short": "Minneapolis", "side": "both",
-        "families": "Where the branches met", "years": None, "x": 20, "y": 42,
+        "families": "Where the branches met", "years": None, "lat": 44.9778, "lng": -93.2650,
     },
 }
 
 JOURNEYS = [
     {"year": 1909, "from": "county-clare", "to": "boston", "side": "sullivan",
-     "text": "Henry's grandmother sails from County Clare to Boston", "story": None,
-     "path": "M84 28 Q66 12 46 45"},
+     "text": "Henry's grandmother sails from County Clare to Boston", "story": None},
     {"year": 1952, "from": "springfield", "to": "minneapolis", "side": "miller",
-     "text": "Ruth takes the train north to Minneapolis", "story": "ruths-first-winter",
-     "path": "M28 64 Q16 55 20 42"},
+     "text": "Ruth takes the train north to Minneapolis", "story": "ruths-first-winter"},
     {"year": 1967, "from": "boston", "to": "minneapolis", "side": "sullivan",
-     "text": "The Sullivans drive west from Boston", "story": "leaving-boston",
-     "path": "M46 45 Q33 30 20 42"},
+     "text": "The Sullivans drive west from Boston", "story": "leaving-boston"},
 ]
 
 

@@ -15,6 +15,8 @@
     <figure class="record-scan">
       {% if record.image|media_exists %}
         <img src="{{ record.image|media_url }}" alt="{{ record.alt }}">
+      {% else %}
+        <div class="media-missing" role="img" aria-label="{{ record.alt }}"><span>{{ record.title }}</span></div>
       {% endif %}
       <figcaption>{{ record.kind|capitalize }}</figcaption>
     </figure>
@@ -23,6 +25,10 @@
       <p class="eyebrow">{{ record.kind|capitalize }}{% if record.year %} &middot; {{ record.year }}{% endif %}</p>
       <h1 id="record-title">{{ record.title }}</h1>
       {% if record.people %}<p class="lifespan">{{ record.people }}</p>{% endif %}
+      {% if can_edit %}
+        <p class="edit-links"><a href="{{ url_for('edit_record', record_id=record.id) }}">Edit</a>
+          &middot; <a href="{{ url_for('delete_record', record_id=record.id) }}">Remove</a></p>
+      {% endif %}
     </section>
 
     <section aria-labelledby="record-stories-heading">

@@ -126,8 +126,10 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
     """Create a story from the recorder form. Returns the new story's id.
 
     teller_id and subjects must already be checked as people the viewer can see,
-    and family_id is the tree it's added in, for finding or adding its place.
+    and family_id is the tree it's shared in: only that tree's members see it.
     """
+    if not family_id:
+        raise StoryError("Start a family tree or join one before adding stories.")
     title = form.get("title", "").strip()[:120]
     paragraphs = _paragraphs(form.get("transcript", ""))
     if not title:
@@ -135,7 +137,7 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
     if not subjects:
         raise StoryError("Pick at least one person the story is about.")
 
-    audio = save_upload(files.get("audio"), "audio")
+    audio = kept_upload(form.get("kept_audio"), "audio") or save_upload(files.get("audio"), "audio")
     photo = save_upload(files.get("photo"), "image")
     if not (paragraphs or audio or photo):
         raise StoryError("Record something, write it down or add a photo before saving.")
@@ -145,7 +147,7 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
     year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
     year_number = int(year.group(1)) if year else None
 
-    seconds =int(form["duration"]) if form.get("duration", "").isdigit() else 0
+    seconds = int(form["duration"]) if form.get("duration", "").isdigit() else 0
     if not paragraphs:
         paragraphs = ["No transcript yet."] if audio else [title]
 
@@ -153,11 +155,11 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
     with conn.cursor() as cur:
         story_id = _unique_story_id(cur, title)
         cur.execute(
-            """INSERT INTO stories (id, title, type, teller_id, era, year, minutes, place_id, added,
+            """INSERT INTO stories (id, family_id, title, type, teller_id, era, year, minutes, place_id, added,
                                     excerpt, body, photo, photo_alt, photo_caption, audio, audio_length,
                                     reply_to)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (story_id, title, story_type, teller_id, when or None, year_number,
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            (story_id, family_id, title, story_type, teller_id, when or None, year_number,
              max(1, round(seconds / 60)) if audio and seconds else None,
              _place_for(cur, family_id, form.get("place", ""), subjects, year_number), date.today(),
              _excerpt(paragraphs), "\n\n".join(paragraphs),
@@ -173,6 +175,42 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
                 (story_id, record_id))
     conn.commit()
     return story_id
+
+
+# ---------- Keeping a recording when the form has a problem ----------
+#
+# A browser can't put a file back into a form, so when a story can't be saved yet
+# (no title, say) the recording would be lost. Instead it's saved, and the form
+# carries its name back so the next try uses it.
+
+def keep_upload(file, expected):
+    """Save an upload now so the form can be sent again without it. Returns its path, or None."""
+    try:
+        return save_upload(file, expected)
+    except StoryError:
+        return None
+
+
+def kept_upload(path, expected):
+    """A recording kept from an earlier try at the form, if it's really one of ours and unused."""
+    if not path or not re.fullmatch(r"uploads/[\w-]{22}\.(webm|ogg|wav|mp3|m4a|jpg|png|gif|webp)", path):
+        return None
+    found = UPLOAD_DIR / path.removeprefix("uploads/")
+    if not found.is_file():
+        return None
+    with found.open("rb") as f:
+        kind, _ = _kind_of_file(f.read(16))
+    if kind != expected:
+        return None
+    with get_db().cursor() as cur:
+        cur.execute(
+            """SELECT EXISTS (SELECT 1 FROM stories WHERE audio = %(p)s OR photo = %(p)s)
+                   OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s)
+                   OR EXISTS (SELECT 1 FROM records WHERE image = %(p)s) AS used""",
+            {"p": path})
+        if cur.fetchone()["used"]:
+            return None
+    return path
 
 
 # ---------- Editing and deleting ----------
@@ -191,7 +229,7 @@ def remove_upload(cur, path):
 
 
 def update_story(story_id, form, files, subjects, family_id):
-    """Save changes to a story. The recording and who told it stay the same."""
+    """Save changes to a story. Who told it stays the same; the recording can be replaced or removed."""
     title = form.get("title", "").strip()[:120]
     paragraphs = _paragraphs(form.get("transcript", ""))
     if not title:
@@ -202,14 +240,17 @@ def update_story(story_id, form, files, subjects, family_id):
         raise StoryError("The story needs some words. Write a line or two about it.")
 
     new_photo = save_upload(files.get("photo"), "image")
+    new_audio = save_upload(files.get("audio"), "audio")
+    seconds = int(form["duration"]) if form.get("duration", "").isdigit() else 0
     when = form.get("when", "").strip()[:60]
     year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
     year_number = int(year.group(1)) if year else None
 
     conn = get_db()
     with conn.cursor() as cur:
-        cur.execute("SELECT photo FROM stories WHERE id = %s", (story_id,))
-        old_photo = cur.fetchone()["photo"]
+        cur.execute("SELECT type, photo, audio FROM stories WHERE id = %s", (story_id,))
+        old = cur.fetchone()
+        old_photo = old["photo"]
         cur.execute(
             """UPDATE stories SET title = %s, era = %s, year = %s, place_id = %s, excerpt = %s, body = %s
                WHERE id = %s""",
@@ -221,6 +262,24 @@ def update_story(story_id, form, files, subjects, family_id):
             cur.execute("UPDATE stories SET photo = %s, photo_alt = %s, photo_caption = %s WHERE id = %s",
                         (new_photo, title, title, story_id))
             remove_upload(cur, old_photo)
+        elif form.get("remove_photo") and old_photo:
+            cur.execute("UPDATE stories SET photo = NULL, photo_alt = NULL, photo_caption = NULL WHERE id = %s",
+                        (story_id,))
+            remove_upload(cur, old_photo)
+
+        # a new recording, or none at all
+        if new_audio or (form.get("remove_audio") and old["audio"]):
+            cur.execute(
+                "UPDATE stories SET audio = %s, audio_length = %s, minutes = %s WHERE id = %s",
+                (new_audio, _length(seconds) if new_audio and seconds else None,
+                 max(1, round(seconds / 60)) if new_audio and seconds else None, story_id))
+            remove_upload(cur, old["audio"])
+        # what kind of story it is follows what it has now; stories narrated from a record stay that way
+        if old["type"] != "record":
+            cur.execute("SELECT audio, photo FROM stories WHERE id = %s", (story_id,))
+            now = cur.fetchone()
+            kind = "voice" if now["audio"] else "photo" if now["photo"] and old["type"] == "photo" else "text"
+            cur.execute("UPDATE stories SET type = %s WHERE id = %s", (kind, story_id))
 
         cur.execute("DELETE FROM story_subjects WHERE story_id = %s", (story_id,))
         for position, person_id in enumerate(subjects):

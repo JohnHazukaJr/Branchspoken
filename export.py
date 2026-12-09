@@ -25,7 +25,7 @@ Downloaded from Branch Spoken on {today}.
 people.csv     Everyone on the tree, with their dates and parents
 stories/       Every story as a text file, with its recording or photo beside it
 archive.csv    The shoebox: photos, records and letters, with the scans in archive/
-family.json    All of the above in one file, for moving to another program
+family.json    All of the above, plus the map and timeline, in one file for moving to another program
 
 {missing}"""
 
@@ -55,7 +55,7 @@ def family_zip(family_id):
     family = fam.FAMILIES[family_id]
     people_ids = fam.tree_people(family_id) | {m["person"] for m in fam.MEMBERS if m["family"] == family_id}
     people_ids = sorted(people_ids, key=lambda pid: (fam.PEOPLE[pid]["last"], fam.PEOPLE[pid]["first"]))
-    stories = sorted((sid for sid, s in fam.STORIES.items() if set(s["subjects"]) & set(people_ids)),
+    stories = sorted((sid for sid, s in fam.STORIES.items() if s["family"] == family_id),
                      key=lambda sid: fam.STORIES[sid]["added"])
     records = [rid for rid, r in fam.RECORDS.items() if r["family"] == family_id]
     missing = []
@@ -145,8 +145,14 @@ def family_zip(family_id):
             "people": people,
             "stories": story_list,
             "archive": record_list,
-            "places": [{"name": p["name"], "years": p.get("years")} for p in fam.PLACES.values()
-                       if p["family"] == family_id],
+            "places": [{"name": p["name"], "years": p.get("years"), "families": p.get("families"),
+                        "latitude": p.get("lat"), "longitude": p.get("lng")}
+                       for p in fam.PLACES.values() if p["family"] == family_id],
+            "journeys": [{"year": j["year"], "from": fam.PLACES[j["from"]]["name"], "to": fam.PLACES[j["to"]]["name"],
+                          "text": j["text"]}
+                         for j in fam.JOURNEYS if j["family"] == family_id],
+            "timeline": [{"year": e["year"], "title": e["title"], "note": e.get("note")}
+                         for e in fam.EVENTS if e["family"] == family_id],
         }, indent=2, ensure_ascii=False))
 
         note = ""

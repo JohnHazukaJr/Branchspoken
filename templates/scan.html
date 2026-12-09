@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Add to the shoebox | Branch Spoken{% endblock %}
+{% block title %}{{ "Edit " ~ editing.title if editing else "Add to the shoebox" }} | Branch Spoken{% endblock %}
 {% block body_class %}page-write page-scan{% endblock %}
 
 {% block scripts %}
@@ -13,26 +13,31 @@
 {% block content %}
 
   <header>
-    <a class="back" href="{{ url_for('archive') }}">Back</a>
+    <a class="back" href="{{ url_for('record', record_id=editing.id) if editing else url_for('archive') }}">Back</a>
   </header>
 
   <main>
 
     <section aria-labelledby="scan-heading">
       <p class="eyebrow">The shoebox</p>
-      <h1 id="scan-heading">Add a photo, record or letter</h1>
-      <p class="lead">Take a picture of it, or pick one you already have. Everyone in {{ family_name }} will see it.</p>
+      {% if editing %}
+        <h1 id="scan-heading">Edit {{ editing.title }}</h1>
+        <p class="lead">Fix its details, or take a clearer picture. Everyone in {{ family_name }} sees the changes.</p>
+      {% else %}
+        <h1 id="scan-heading">Add a photo, record or letter</h1>
+        <p class="lead">Take a picture of it, or pick one you already have. Everyone in {{ family_name }} will see it.</p>
+      {% endif %}
     </section>
 
-    <form action="{{ url_for('scan') }}" method="post" enctype="multipart/form-data">
+    <form action="{{ url_for('edit_record', record_id=editing.id) if editing else url_for('scan') }}" method="post" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
 
       <div class="write-main">
 
         <div>
-          <label for="photo">Picture of it</label>
-          <input type="file" id="photo" name="image" accept="image/jpeg,image/png,image/gif,image/webp" required>
+          <label for="photo">{{ "New picture (optional)" if editing else "Picture of it" }}</label>
+          <input type="file" id="photo" name="image" accept="image/jpeg,image/png,image/gif,image/webp"{% if not editing %} required{% endif %}>
           <p>On a phone this can open the camera. Lay it flat, in good light.</p>
         </div>
 
@@ -65,7 +70,21 @@
           </div>
         </div>
 
-        <button type="submit">Add to the shoebox</button>
+        <div>
+          <label for="alt">Describe it for someone who can't see it</label>
+          <input type="text" id="alt" name="alt" placeholder="Henry and Margaret on the church steps" value="{{ form.alt }}" maxlength="200">
+        </div>
+
+        <div>
+          <label for="waiting">A story someone could tell from it (optional)</label>
+          <input type="text" id="waiting" name="waiting" placeholder="The ticket shows the day Ruth left home." value="{{ form.waiting }}" maxlength="200">
+          <p>It's shown at the top of the shoebox until someone tells it.</p>
+        </div>
+
+        <button type="submit">{{ "Save changes" if editing else "Add to the shoebox" }}</button>
+        {% if editing %}
+          <p class="fine-print"><a href="{{ url_for('delete_record', record_id=editing.id) }}">Remove from the shoebox</a></p>
+        {% endif %}
 
       </div>
     </form>

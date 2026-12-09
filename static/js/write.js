@@ -1,7 +1,7 @@
 // Writing or editing a story (write.html), and adding to the shoebox (scan.html)
 // Checks the photo and "who is this about" before anything is uploaded,
-// shows the photo before saving, stops a story being saved twice,
-// and warns before leaving with words that haven't been saved.
+// shows the photo before saving, links selected words to a shoebox record,
+// stops a story being saved twice, and warns before leaving with words that haven't been saved.
 // The form still works without this, the server checks everything again.
 
 const form = document.querySelector('.page-write form');
@@ -58,6 +58,49 @@ function checkPhoto() {
 }
 
 photoInput.addEventListener('change', checkPhoto);
+
+
+// ---------- A new recording, when editing ----------
+
+const audioInput = document.querySelector('#audio');
+const durationInput = document.querySelector('#duration');
+
+// the server works out "4 min" from how long the recording runs
+if (audioInput && durationInput) {
+  audioInput.addEventListener('change', () => {
+    durationInput.value = '';
+    const file = audioInput.files[0];
+    if (!file) return;
+    const probe = new Audio(URL.createObjectURL(file));
+    probe.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(probe.duration)) durationInput.value = Math.round(probe.duration);
+      URL.revokeObjectURL(probe.src);
+    });
+  });
+}
+
+
+// ---------- Linking words to the shoebox ----------
+
+const linker = document.querySelector('.record-linker');
+const storyBox = document.querySelector('#story');
+
+if (linker && storyBox) {
+  linker.hidden = false;
+  const recordPicker = linker.querySelector('#link-record');
+
+  linker.querySelector('#link-words').addEventListener('click', () => {
+    const start = storyBox.selectionStart;
+    const end = storyBox.selectionEnd;
+    // no words picked: use the record's own title
+    const words = storyBox.value.slice(start, end).trim()
+      || recordPicker.selectedOptions[0].textContent.split(',')[0].trim();
+    const linked = `[${words.replace(/[[\]]/g, '')}](${recordPicker.value})`;
+    storyBox.setRangeText(linked, start, end, 'end');
+    storyBox.focus();
+    changed = true;
+  });
+}
 
 
 // ---------- Who the story is about ----------

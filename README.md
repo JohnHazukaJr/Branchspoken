@@ -6,15 +6,16 @@ A place for families to keep the stories they tell about each other. Join your f
 
 - **Family tree**: see everyone in your family and open any relative's page. Each family line is drawn from its oldest person down, and where two lines meet through a marriage, that couple and their children get their own section. Relatives can be added in any order: grandparents on both sides, in-laws, and the next generation all find their place. Keepers and Editors add relatives, fix their details, and remove people added by mistake.
 - **Relative profiles**: every story about a person in one place, and "Listen to her life", which plays every recording about them, oldest first.
-- **Add a memory**: record an interview with guided questions, or write a story, and tag everyone it's about. A story about fixing a lawn mower with Grandpa shows up on both Dad's and Grandpa's pages and stays credited to whoever told it.
+- **Add a memory**: record an interview with guided questions, or write a story, and tag everyone it's about. A story about fixing a lawn mower with Grandpa shows up on both Dad's and Grandpa's pages and stays credited to whoever told it. If something on the form needs fixing, the recording is kept, so nobody has to tell it twice. Editing a story can replace or remove its recording and photo, and link words in it to something in the shoebox.
 - **Remember it differently?**: add your own version of a story, and the versions link to each other.
 - **Stories**: search by name, place or year, and filter by voice, photo, record or written.
-- **Timeline and map**: both sides of the family on one century, and where everyone comes from. A new place typed into a story joins the family's places.
-- **The shoebox**: scan or upload old photos, records and letters, and draft stories from them.
-- **Family**: invite relatives with a link or code, and Keepers choose who are Editors and Storytellers. Inviting someone who's already on the tree saves their spot for them, and anyone who joins without one is listed for a Keeper to place.
-- **Your stories stay yours**: anyone in a tree can download all of it as a zip: every story as a text file, the original recordings, photos and scans, spreadsheets of people and records, and a `family.json` for moving to another program. No subscription is needed to keep access.
+- **Timeline**: births line up on their own, and Keepers and Editors add the other moments, like a wedding, a move or the year the farm was sold, and link them to the story that tells it. When a family has two lines, each gets its own side of the timeline.
+- **Map**: a real map (OpenStreetMap) of the places the family has called home and the journeys between them, with the miles worked out from the pins. Keepers and Editors pin a place by searching for the town or tapping the map, and draw journeys between places. A new place typed into a story joins the family's places, ready to be pinned.
+- **The shoebox**: scan or upload old photos, records and letters, and draft stories from them. Keepers and Editors can fix an item's details, replace its picture, note the story waiting in it, or remove it.
+- **Family**: invite relatives with a link or code (emailed straight to them once email is set up), and Keepers choose who are Editors and Storytellers, rename the tree, and write the recorder's interview questions. Inviting someone who's already on the tree saves their spot for them, and anyone who joins without one is listed for a Keeper to place.
+- **Your stories stay yours**: anyone in a tree can download all of it as a zip: every story as a text file, the original recordings, photos and scans, spreadsheets of people and records, and a `family.json` with the map and timeline too, for moving to another program. No subscription is needed to keep access.
 - **Finding your way**: the Branch Spoken name at the top of every page leads home, and the account button beside it opens your page, account settings, the download and Sign out.
-- **More than one family**: a person can belong to two family trees and switch between them, and each story stays with the family it was shared in. Someone with an account joins another tree from its invite code, and takes the spot that family saved for them.
+- **More than one family**: a person can belong to two family trees and switch between them, and each story stays with the tree it was shared in: only that tree's members see it, and only that tree's download includes it. Someone with an account joins another tree from its invite code, and takes the spot that family saved for them.
 
 ## Where it runs
 
@@ -37,8 +38,10 @@ branchspoken/
 ├── invites.py            # Inviting relatives and cancelling invites
 ├── relatives.py          # Adding, editing and removing relatives on the tree
 ├── export.py             # Downloading a whole tree as a zip
-├── archive.py            # Adding photos, records and letters to the shoebox
-├── mail.py               # Sends password reset emails (or prints them while trying it out)
+├── archive.py            # Adding, editing and removing photos, records and letters in the shoebox
+├── events.py             # Adding, editing and removing moments on the timeline
+├── places.py             # Places and journeys on the map
+├── mail.py               # Sends password reset and invite emails (or prints them while trying it out)
 ├── requirements-dev.txt  # Adds pytest for running the tests
 ├── tests/                # Automated tests (pytest)
 ├── uploads/              # Recordings and photos families add (not in git)
@@ -48,11 +51,16 @@ branchspoken/
 ├── upgrade.sql           # Brings an existing database up to date without wiping it
 ├── seed.py               # Creates the tables, with or without the sample family
 ├── gunicorn.conf.py      # Settings for running it online
+├── render.yaml           # Render Blueprint: web service, uploads disk and database
 ├── .env.example          # Settings to copy into .env
 ├── requirements.txt
 ├── static/
 │   ├── css/
 │   │   └── style.css     # Styles shared by every page
+│   ├── images/
+│   │   └── welcome.svg   # The welcome page's picture
+│   ├── icons/            # App icons for the browser and home screen
+│   ├── vendor/leaflet/   # Leaflet 1.9.4, which draws the map (BSD-2-Clause, see its LICENSE)
 │   └── js/
 │       ├── tree.js       # Switch between family trees
 │       ├── filters.js    # Filter and search stories and the archive
@@ -60,7 +68,8 @@ branchspoken/
 │       ├── share.js      # Share a relative's page
 │       ├── story.js      # Follow the transcript while a story plays
 │       ├── listen.js     # Play someone's recordings one after another
-│       ├── write.js      # Check and preview photos, and stop double saves, on forms
+│       ├── write.js      # Check and preview photos, link words to the shoebox, and stop double saves, on forms
+│       ├── map.js        # Draw the family map, and pick a place's pin by searching or tapping
 │       ├── relative-form.js  # Show only the fields that fit when adding a relative
 │       └── recorder.js   # Record, time and transcribe interviews
 ├── templates/
@@ -82,12 +91,16 @@ branchspoken/
 │   ├── story.html        # Read or listen to a single story
 │   ├── write.html        # Write or edit a story
 │   ├── delete-story.html # "Delete this story?"
+│   ├── confirm-delete.html   # "Remove it?" for places and shoebox items
 │   ├── add-memory.html   # Record a relative with guided interview questions
 │   ├── timeline.html     # Both sides of the family on one timeline
+│   ├── event-form.html   # Add or edit a moment on the timeline
 │   ├── map.html          # Where the family comes from
+│   ├── place-form.html   # Add or edit a place, and pin it
+│   ├── journey-form.html # Add or edit a journey between two places
 │   ├── family.html       # Invite relatives and see who is in the tree
 │   ├── archive.html      # The shoebox: old photos, records and letters
-│   ├── scan.html         # Add something to the shoebox
+│   ├── scan.html         # Add something to the shoebox, or edit it
 │   ├── record.html       # One item from the shoebox
 │   └── stories.html      # Every story, with search and filters
 └── README.md
@@ -116,14 +129,19 @@ branchspoken/
 | `/add-memory` | Record a memory |
 | `/write` | Write a story instead of recording it |
 | `/timeline` | Timeline |
+| `/timeline/add`, `/timeline/events/<id>/edit` | Add or edit a moment, and remove it (Keepers and Editors) |
 | `/map` | Map |
-| `/family` | Members and invites |
+| `/map/places/add`, `/map/places/<id>/edit`, `/map/places/<id>/delete` | Add, edit, pin or remove a place (Keepers and Editors) |
+| `/map/journeys/add`, `/map/journeys/<id>/edit` | Add or edit a journey, and remove it (Keepers and Editors) |
+| `/family` | Members and invites, and tree settings for the Keeper |
 | `/family/members/<id>/role` | Make a member an Editor or Storyteller (Keepers) |
+| `/family/rename`, `/family/questions` | Rename the tree, or change the recorder's questions (Keepers) |
 | `/family/download` | Download the whole tree as a zip |
 | `/account` | Change your email or password, leave or hand over a tree, delete your account |
 | `/archive` | The shoebox |
 | `/archive/scan` | Add a photo, record or letter |
 | `/records/<id>` | One photo, record or letter and the stories that use it |
+| `/records/<id>/edit`, `/records/<id>/delete` | Edit or remove a shoebox item (Keepers and Editors) |
 
 ## Run it
 
@@ -163,7 +181,9 @@ Then open http://127.0.0.1:5000.
 
 Running `python seed.py` again resets the database to the sample family. It won't run on a database where real families have signed up (anyone besides the demo accounts) unless you add `--force`.
 
-Password reset emails are printed in the terminal running Flask until you fill in the `MAIL_` settings in `.env`.
+Password reset and invite emails are printed in the terminal running Flask until you fill in the `MAIL_` settings in `.env`. Until then, the Family page gives you a ready-made email or text to send an invite yourself.
+
+The sample family's photos and recordings aren't included. Pages show their initials or a plain placeholder in their place, and you can add real ones from each person's or story's Edit page.
 
 ### Updating an existing database
 
@@ -172,6 +192,8 @@ When `schema.sql` changes, `python seed.py` rebuilds everything but wipes it bac
 ```
 psql "postgresql://branchspoken:branchspoken@localhost:5432/branchspoken" -f upgrade.sql
 ```
+
+The latest upgrade gives every older story the tree its main person is drawn on, and moves the map to real latitude and longitude. Places pinned on the old drawing need pinning again from the Map page.
 
 ### Demo accounts
 
@@ -197,7 +219,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-They cover a brand-new empty site, signing up and in, account settings, the top bar and account menu, downloading a tree, resetting a forgotten password, joining from an invite, relationship words, privacy between families, saving, editing, deleting, searching and replying to stories, listening and missing recordings, places, the shoebox, adding, editing and removing relatives, changing roles, CSRF tokens, rate limits and invite codes.
+They cover a brand-new empty site, signing up and in, account settings, the top bar and account menu, downloading a tree, resetting a forgotten password, joining from an invite, relationship words, privacy between families, stories staying in their own tree, saving, editing, deleting, searching and replying to stories, keeping a recording when a form has a problem, listening and missing recordings, places, the map, journeys and miles, the timeline, the shoebox, renaming a tree and its interview questions, adding, editing and removing relatives, changing roles, CSRF tokens, rate limits and invite codes.
 
 ## Security
 
@@ -211,9 +233,12 @@ They cover a brand-new empty site, signing up and in, account settings, the top 
 - Responses send a Content Security Policy and other security headers, so pages only run this site's own scripts and can't be embedded elsewhere.
 - Database queries use parameters, and templates escape everything people type.
 - Uploads are capped at 25 MB and must really be audio or images: the file's contents are checked, not just its name.
-- Uploaded files get random names, live outside `static/`, and are only served to people who can see the story, person or shoebox item they belong to.
+- Uploaded files get random names, live outside `static/`, and are only served to people who can see the story, person or shoebox item they belong to. A recording kept while a form is fixed is only served to the person who made it.
+- The map's pictures come from OpenStreetMap and its town search from OpenStreetMap's Nominatim, straight from the visitor's browser. They're told which site is asking, but not which page or family. Nothing else on the site talks to another service.
 
 ## Putting it online (Render)
+
+`render.yaml` describes the whole setup (the web service, its disk for uploads, and the database), so on Render you can choose **New > Blueprint**, pick this repository, and fill in the email settings when it asks. To set it up by hand instead:
 
 The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which listens on Render's `PORT` and runs `WEB_CONCURRENCY` workers (2 if it's not set), one request at a time each. Set these environment variables on the web service:
 
@@ -225,7 +250,7 @@ The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which list
 | `TRUST_PROXY` | `1`, so rate limits see each visitor's own address and emailed links start with `https://` |
 | `UPLOAD_DIR` | A folder on a persistent disk, e.g. `/var/data/uploads` |
 | `DB_POOL_SIZE` | Optional. Database connections each worker keeps open (4 if it's not set). Workers × this has to stay under the database's connection limit |
-| `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | An email account that can send over SMTP, for password reset links |
+| `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | An email account that can send over SMTP, for password reset links and invites |
 
 **Uploads need a persistent disk.** A Render web service's own files are wiped on every deploy and restart, so recordings and photos saved there disappear. Add a disk to the service (Render calls it a persistent disk, mounted at e.g. `/var/data`) and point `UPLOAD_DIR` at a folder on it. If the site runs with `SESSION_COOKIE_SECURE` on and `UPLOAD_DIR` isn't set, it logs a warning at startup. To check it, upload a photo, use Manual Deploy > Restart service, and open the photo again. Render backs up the disk daily, and families can download their own copy at any time from the Family page.
 
@@ -242,4 +267,6 @@ psql "$DATABASE_URL" -f upgrade.sql
 ```
 
 The rate limiter keeps its counts in memory, so they reset when the service restarts and aren't shared if you run more than one worker. For a bigger site, move it to Redis.
+
+The map uses OpenStreetMap's free tile and search servers, which are fine for a family site but ask heavy users to run their own or pay for a provider. To switch, change `TILES` in `static/js/map.js` and the two OpenStreetMap addresses in `CONTENT_POLICY` in `app.py`.
 

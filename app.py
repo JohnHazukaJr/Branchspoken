@@ -16,10 +16,12 @@ import accounts
 import mail
 import archive as shoebox
 import db
+import events as timeline_events
 import export
 import family as fam
 import invites
 import memories
+import places as mapbook
 import relatives
 
 REQUIRED_SETTINGS = ["SECRET_KEY", "DATABASE_URL"]
@@ -65,9 +67,10 @@ CONTENT_POLICY = "; ".join([
     "script-src 'self'",
     "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",   # map pins set their spot inline
     "font-src https://fonts.gstatic.com",
-    "img-src 'self' data: blob:",                    # blob: shows a picked photo before it's saved
+    # blob: shows a picked photo before it's saved; the map's tiles come from OpenStreetMap
+    "img-src 'self' data: blob: https://tile.openstreetmap.org",
     "media-src 'self' blob:",
-    "connect-src 'self'",
+    "connect-src 'self' https://nominatim.openstreetmap.org",   # "Find a town" on the map
     "form-action 'self'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
@@ -200,7 +203,26 @@ def current_family():
     return family_id
 
 
+def can_tend_here():
+    """Keepers and Editors of the tree being looked at."""
+    family_id = current_family()
+    return bool(family_id) and fam.can_tend(family_id)
+
+
+def story_family(subjects):
+    """The tree a new story is shared in: the one being looked at, unless nobody
+    it's about is drawn there, then the viewer's first tree where they are."""
+    here = current_family()
+    for family_id in [here] + [f for f in g.families if f != here]:
+        if family_id and set(subjects) & (fam.tree_people(family_id) |
+                                          {m["person"] for m in fam.MEMBERS if m["family"] == family_id}):
+            return family_id
+    return here
+
+
 app.jinja_env.globals["this_year"] = lambda: date.today().year
+app.jinja_env.globals["can_tend_here"] = can_tend_here
+app.jinja_env.filters["side_class"] = fam.side_class
 
 
 @app.template_filter("media_url")
@@ -500,6 +522,10 @@ def family():
     family_id = current_family()
     error = None
 
+    if not family_id:
+        abort(404)
+    join_url = url_for("join", _external=True)
+
     if request.method == "POST":
         try:
             person_id = invites.create_invite(
@@ -509,19 +535,57 @@ def family():
         except invites.InviteError as problem:
             error = str(problem)
         else:
+            # with email set up, an emailed invite goes out straight away
+            ready = invites.get_invite(family_id, person_id, g.viewer["id"], join_url)
+            emailed = False
+            if ready["email"] and mail.configured():
+                try:
+                    mail.send(ready["email"], f"Join {ready['family_name']} on Branch Spoken", ready["message"])
+                    emailed = True
+                except Exception:
+                    app.logger.exception("Couldn't send the invite email")
             # show the invite ready to send
-            return redirect(url_for("family", invited=person_id) + "#invite-ready")
+            return redirect(url_for("family", invited=person_id, emailed=int(emailed)) + "#invite-ready")
 
     # the invite just sent, only for the person who sent it
-    sent = invites.get_invite(family_id, request.args.get("invited", ""), g.viewer["id"])
+    sent = invites.get_invite(family_id, request.args.get("invited", ""), g.viewer["id"], join_url)
+    is_keeper = accounts.role_in(g.viewer["id"], family_id) == "keeper"
 
     return render_template("family.html", members=fam.members(family_id),
-                           invite_code=fam.FAMILIES[family_id]["invite_code"],
+                           invite_code=fam.FAMILIES[family_id]["invite_code"], join_url=join_url,
                            family_name=fam.FAMILIES[family_id]["name"],
-                           is_keeper=accounts.role_in(g.viewer["id"], family_id) == "keeper",
+                           is_keeper=is_keeper, emailed=request.args.get("emailed") == "1",
+                           questions=fam.family_questions(family_id) if is_keeper else [],
+                           message=request.args.get("saved"),
                            relationships=invites.RELATIONSHIPS, sent=sent, error=error,
                            # "Invite" on someone's page fills in their name and relationship
                            form=request.form if request.method == "POST" else request.args)
+
+
+SAVED_MESSAGES = {"name": "The tree's new name is saved.", "questions": "The interview questions are saved."}
+
+
+@app.route("/family/rename", methods=["POST"])
+def rename_family():
+    family_id = current_family()
+    if accounts.role_in(g.viewer["id"], family_id) != "keeper":
+        abort(403)
+    try:
+        accounts.rename_family(family_id, request.form.get("name", ""))
+    except accounts.AccountError:
+        return redirect(url_for("family") + "#tree-settings")
+    return redirect(url_for("family", saved="name") + "#tree-settings")
+
+
+@app.route("/family/questions", methods=["POST"])
+def family_questions():
+    """The Keeper's own list of interview questions for the recorder, or back to the starting list."""
+    family_id = current_family()
+    if accounts.role_in(g.viewer["id"], family_id) != "keeper":
+        abort(403)
+    text = "" if "reset" in request.form else request.form.get("questions", "")
+    accounts.save_questions(family_id, text)
+    return redirect(url_for("family", saved="questions") + "#tree-settings")
 
 
 @app.route("/family/invites/<person_id>/cancel", methods=["POST"])
@@ -675,7 +739,7 @@ def edit_story(story_id):
         form["transcript"] = request.form.get("story", "")
         subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
         try:
-            memories.update_story(story_id, form, request.files, subjects, current_family())
+            memories.update_story(story_id, form, request.files, subjects, current["family"])
         except memories.StoryError as problem:
             error = str(problem)
         else:
@@ -690,7 +754,7 @@ def edit_story(story_id):
 
     people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
     return render_template("write.html", editing=current, people=people, about=about,
-                           from_record=None, error=error, form=form_values)
+                           from_record=None, error=error, form=form_values, records=fam.archive_items())
 
 
 @app.route("/stories/<story_id>/delete", methods=["GET", "POST"])
@@ -714,7 +778,7 @@ def add_memory():
     options = fam.storyteller_options()
     option_ids = [o["person"]["id"] for o in options]
     values = request.form if request.method == "POST" else request.args
-    error = None
+    error = kept_audio = None
 
     if request.method == "POST":
         # only people from the viewer's own trees, whatever the form says
@@ -725,12 +789,23 @@ def add_memory():
         record_id = record_id if fam.can_see_record(record_id) else None
         reply_to = request.form.get("reply")
         reply_to = reply_to if fam.can_see_story(reply_to) else None
+        # keep the recording now, so a problem with the rest of the form doesn't lose it
+        form = request.form.to_dict()
+        kept = form.get("kept_audio") if form.get("kept_audio") in session.get("kept_uploads", []) else None
+        if request.files.get("audio") and request.files["audio"].filename:
+            kept = memories.keep_upload(request.files["audio"], "audio") or kept
+            if kept:
+                session["kept_uploads"] = (session.get("kept_uploads", []) + [kept])[-5:]
+        form["kept_audio"] = kept or ""
+        files = {name: f for name, f in request.files.items() if name != "audio" or not kept}
         try:
-            story_id = memories.save_memory(request.form, request.files, teller_id, subjects, current_family(),
+            story_id = memories.save_memory(form, files, teller_id, subjects, story_family(subjects),
                                             record_id=record_id, reply_to=reply_to)
         except memories.StoryError as problem:
             error = str(problem)
+            kept_audio = memories.kept_upload(kept, "audio")
         else:
+            session.pop("kept_uploads", None)
             return redirect(url_for("story", story_id=story_id))
 
     ask = values.get("ask") or values.get("storyteller")
@@ -746,8 +821,9 @@ def add_memory():
     reply = values.get("reply")
     reply = fam.get_story(reply) if fam.can_see_story(reply) else None
     return render_template("add-memory.html", options=options, chosen=chosen,
-                           about=about, people=people, questions=fam.questions(),
-                           error=error, form=request.form, from_record=from_record, reply=reply)
+                           about=about, people=people, questions=fam.questions(current_family()),
+                           error=error, form=request.form, from_record=from_record, reply=reply,
+                           kept_audio=kept_audio if request.method == "POST" else None)
 
 
 @app.route("/write", methods=["GET", "POST"])
@@ -764,7 +840,7 @@ def write():
         form = request.form.to_dict()
         form["transcript"] = request.form.get("story", "")
         try:
-            story_id = memories.save_memory(form, request.files, g.viewer["id"], subjects, current_family(),
+            story_id = memories.save_memory(form, request.files, g.viewer["id"], subjects, story_family(subjects),
                                             record_id=record_id)
         except memories.StoryError as problem:
             error = str(problem)
@@ -775,7 +851,7 @@ def write():
     people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
     from_record = fam.RECORDS[record_id] | {"id": record_id} if record_id else None
     return render_template("write.html", people=people, about=about, from_record=from_record,
-                           error=error, form=request.form)
+                           error=error, form=request.form, records=fam.archive_items())
 
 
 @app.route("/records/<record_id>")
@@ -783,13 +859,58 @@ def record(record_id):
     found = fam.get_record(record_id)
     if not found:
         abort(404)
-    return render_template("record.html", **found)
+    return render_template("record.html", **found, can_edit=fam.can_tend(found["record"]["family"]))
+
+
+@app.route("/records/<record_id>/edit", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def edit_record(record_id):
+    found = fam.get_record(record_id)
+    if not found:
+        abort(404)
+    if not fam.can_tend(found["record"]["family"]):
+        abort(403)
+    error = None
+    if request.method == "POST":
+        try:
+            shoebox.update_record(record_id, request.form, request.files)
+        except shoebox.RecordError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("record", record_id=record_id))
+    current = found["record"]
+    form = request.form if request.method == "POST" else {
+        "title": current["title"], "kind": current["kind"], "year": current.get("year") or "",
+        "people": current.get("people") or "", "alt": current.get("alt") or "", "waiting": current.get("waiting") or ""}
+    return render_template("scan.html", kinds=shoebox.KINDS, error=error, form=form, editing=current,
+                           family_name=fam.FAMILIES[current["family"]]["name"])
+
+
+@app.route("/records/<record_id>/delete", methods=["GET", "POST"])
+def delete_record(record_id):
+    """GET asks "Remove from the shoebox?", POST removes it."""
+    found = fam.get_record(record_id)
+    if not found:
+        abort(404)
+    if not fam.can_tend(found["record"]["family"]):
+        abort(403)
+    if request.method == "POST":
+        shoebox.delete_record(record_id)
+        return redirect(url_for("archive"))
+    return render_template("confirm-delete.html", title=f"Remove {found['record']['title']} from the shoebox?",
+                           heading=found["record"]["title"],
+                           detail=f"{len(found['stories'])} {'story draws' if len(found['stories']) == 1 else 'stories draw'} "
+                                  "on it. They'll keep their words, without the link." if found["stories"] else
+                                  "Its picture is deleted too. This can't be undone.",
+                           action=url_for("delete_record", record_id=record_id),
+                           back=url_for("record", record_id=record_id), button="Remove from the shoebox")
 
 
 @app.route("/media/<path:filename>")
 def media(filename):
     """A recording or photo, only for people who can see the story it belongs to."""
-    if not fam.can_see_media(f"uploads/{filename}"):
+    path = f"uploads/{filename}"
+    if not fam.can_see_media(path) and path not in session.get("kept_uploads", []):
         abort(404)
     return send_from_directory(memories.UPLOAD_DIR, filename)
 
@@ -802,13 +923,201 @@ def timeline():
     # the first marked moment, like "Where the branches meet · 1994", gets a shortcut
     jump = next((e for e in entries if e.get("anchor")), None)
     return render_template("timeline.html", entries=entries, title=fam.timeline_title(),
-                           sides=fam.timeline_sides(), jump=jump)
+                           sides=fam.timeline_sides(), jump=jump, can_add=can_tend_here())
+
+
+def _event_form(family_id, event=None):
+    """Add or change a moment on the timeline."""
+    sides = [value for value, _ in fam.side_options()]
+    stories = {s["id"]: s for s in fam.stories_in(family_id)}
+    error = None
+    if request.method == "POST":
+        try:
+            if event:
+                timeline_events.update_event(event["id"], request.form, sides, stories)
+            else:
+                timeline_events.add_event(family_id, request.form, sides, stories)
+        except timeline_events.EventError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("timeline"))
+    form = request.form if request.method == "POST" else (
+        {"title": event["title"], "year": event["year"], "side": event["side"],
+         "story": event.get("story") or "", "note": event.get("note") or ""} if event else request.args)
+    return render_template("event-form.html", event=event, form=form, error=error,
+                           sides=fam.side_options(), stories=stories.values())
+
+
+@app.route("/timeline/add", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def add_event():
+    family_id = current_family()
+    if not family_id:
+        abort(404)
+    if not fam.can_tend(family_id):
+        abort(403)
+    return _event_form(family_id)
+
+
+@app.route("/timeline/events/<int:event_id>/edit", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def edit_event(event_id):
+    event = fam.get_event(event_id)
+    if not event:
+        abort(404)
+    if not fam.can_tend(event["family"]):
+        abort(403)
+    return _event_form(event["family"], event)
+
+
+@app.route("/timeline/events/<int:event_id>/delete", methods=["POST"])
+def delete_event(event_id):
+    event = fam.get_event(event_id)
+    if not event:
+        abort(404)
+    if not fam.can_tend(event["family"]):
+        abort(403)
+    timeline_events.delete_event(event_id)
+    return redirect(url_for("timeline"))
 
 
 @app.route("/map")
 def family_map():
-    return render_template("map.html", places=fam.places(), journeys=fam.journeys(),
-                           summary=fam.map_summary())
+    places = fam.places()
+    journeys = fam.journeys()
+    # what map.js draws, so the page needs no other requests
+    pins = [{"id": p["id"], "name": p["name"], "short": p["short"], "lat": p["lat"], "lng": p["lng"],
+             "side": fam.side_class(p["side"]), "stories": p["story_count"],
+             "url": url_for("stories", place=p["id"]) if p["story_count"] else None}
+            for p in places if p["pinned"]]
+    lines = [{"from": [j["start"]["lat"], j["start"]["lng"]], "to": [j["end"]["lat"], j["end"]["lng"]],
+              "side": fam.side_class(j["side"]), "year": j["year"], "text": j["text"]}
+             for j in journeys if j["miles"] is not None]
+    return render_template("map.html", places=places, journeys=journeys, summary=fam.map_summary(),
+                           map_data={"pins": pins, "journeys": lines}, can_add=can_tend_here())
+
+
+def _place_form(family_id, place=None):
+    error = None
+    sides = [value for value, _ in fam.side_options()]
+    if request.method == "POST":
+        try:
+            if place:
+                mapbook.update_place(place["id"], request.form, sides)
+                place_id = place["id"]
+            else:
+                place_id = mapbook.add_place(family_id, request.form, sides)
+        except mapbook.PlaceError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("family_map") + f"#{place_id}")
+    form = request.form if request.method == "POST" else (
+        {"name": place["name"], "short": place["short"], "families": place.get("families") or "",
+         "years": place.get("years") or "", "side": place["side"],
+         "lat": "" if place["lat"] is None else place["lat"],
+         "lng": "" if place["lng"] is None else place["lng"]} if place else request.args)
+    return render_template("place-form.html", place=place, form=form, error=error, sides=fam.side_options())
+
+
+@app.route("/map/places/add", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def add_place():
+    family_id = current_family()
+    if not family_id:
+        abort(404)
+    if not fam.can_tend(family_id):
+        abort(403)
+    return _place_form(family_id)
+
+
+@app.route("/map/places/<place_id>/edit", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def edit_place(place_id):
+    place = fam.get_place(place_id)
+    if not place:
+        abort(404)
+    if not fam.can_tend(place["family"]):
+        abort(403)
+    return _place_form(place["family"], place)
+
+
+@app.route("/map/places/<place_id>/delete", methods=["GET", "POST"])
+def delete_place(place_id):
+    place = fam.get_place(place_id)
+    if not place:
+        abort(404)
+    if not fam.can_tend(place["family"]):
+        abort(403)
+    if request.method == "POST":
+        mapbook.delete_place(place_id)
+        return redirect(url_for("family_map"))
+    trips = [j for j in fam.journeys() if place_id in (j["from"], j["to"])]
+    count = len([s for s in fam.all_stories() if s.get("place") == place_id])
+    detail = []
+    if trips:
+        detail.append(f"{len(trips)} {'journey' if len(trips) == 1 else 'journeys'} to or from it will be removed too.")
+    if count:
+        detail.append(f"{count} {'story keeps' if count == 1 else 'stories keep'} their words, without the pin.")
+    return render_template("confirm-delete.html", title=f"Remove {place['name']} from the map?",
+                           heading=place["name"], detail=" ".join(detail) or "This can't be undone.",
+                           action=url_for("delete_place", place_id=place_id),
+                           back=url_for("edit_place", place_id=place_id), button="Remove from the map")
+
+
+def _journey_form(family_id, journey=None):
+    error = None
+    places = {p["id"]: p for p in fam.places() if p["family"] == family_id}
+    sides = [value for value, _ in fam.side_options()]
+    stories = {s["id"]: s for s in fam.stories_in(family_id)}
+    if request.method == "POST":
+        try:
+            if journey:
+                mapbook.update_journey(journey["id"], request.form, places, sides, stories)
+            else:
+                mapbook.add_journey(family_id, request.form, places, sides, stories)
+        except mapbook.PlaceError as problem:
+            error = str(problem)
+        else:
+            return redirect(url_for("family_map") + "#journeys-heading")
+    form = request.form if request.method == "POST" else (
+        {"from": journey["from"], "to": journey["to"], "year": journey["year"], "text": journey["text"],
+         "side": journey["side"], "story": journey["story"]["id"] if journey["story"] else ""}
+        if journey else request.args)
+    return render_template("journey-form.html", journey=journey, form=form, error=error,
+                           places=places.values(), sides=fam.side_options(), stories=stories.values())
+
+
+@app.route("/map/journeys/add", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def add_journey():
+    family_id = current_family()
+    if not family_id:
+        abort(404)
+    if not fam.can_tend(family_id):
+        abort(403)
+    return _journey_form(family_id)
+
+
+@app.route("/map/journeys/<int:journey_id>/edit", methods=["GET", "POST"])
+@limiter.limit("60 per hour", methods=["POST"])
+def edit_journey(journey_id):
+    journey = fam.get_journey(journey_id)
+    if not journey:
+        abort(404)
+    if not journey["can_edit"]:
+        abort(403)
+    return _journey_form(journey["family"], journey)
+
+
+@app.route("/map/journeys/<int:journey_id>/delete", methods=["POST"])
+def delete_journey(journey_id):
+    journey = fam.get_journey(journey_id)
+    if not journey:
+        abort(404)
+    if not journey["can_edit"]:
+        abort(403)
+    mapbook.delete_journey(journey_id)
+    return redirect(url_for("family_map") + "#journeys-heading")
 
 
 @app.route("/archive")

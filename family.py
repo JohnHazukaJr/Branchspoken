@@ -1,5 +1,6 @@
 """Works out relationships, story counts and page data from the family data."""
 
+import math
 from datetime import datetime, timezone
 
 from db import load_family_data
@@ -7,12 +8,10 @@ from db import load_family_data
 # Who is signed in, set by refresh() from the login session
 VIEWER_ID = None
 
-# Total distance of the journeys on the map
-JOURNEY_MILES = 4600
-
 # Filled in from the database by refresh() at the start of every request
 PEOPLE, FAMILIES, STORIES, RECORDS, PLACES = {}, {}, {}, {}, {}
 JOURNEYS, EVENTS, MEMBERS, QUESTIONS = [], [], [], []
+FAMILY_QUESTIONS = {}
 
 # The trees the viewer belongs to, and everyone in them.
 # Nobody outside these trees is shown to the viewer.
@@ -71,7 +70,12 @@ def can_edit_story(story_id):
         return False
     if story["teller"] == VIEWER_ID:
         return True
-    return any(can_add_relatives(pid) for pid in story["subjects"] if can_see(pid))
+    return can_tend(story["family"])
+
+
+def can_tend(family_id):
+    """Keepers and Editors look after a tree's timeline, map and shoebox."""
+    return VIEWER_ROLES.get(family_id) in ("keeper", "editor")
 
 
 def unplaced_members(family_id, exclude=()):
@@ -83,8 +87,9 @@ def unplaced_members(family_id, exclude=()):
 
 
 def can_see_story(story_id):
+    """Stories stay with the tree they were shared in."""
     story = STORIES.get(story_id)
-    return bool(story) and bool(VISIBLE & set(story["subjects"]))
+    return bool(story) and story["family"] in VIEWER_FAMILIES
 
 
 def can_see_media(path):
@@ -649,11 +654,13 @@ def timeline():
     for event in EVENTS:
         if event["family"] not in VIEWER_FAMILIES:
             continue
-        entry = dict(event)
-        if event.get("story"):
+        entry = dict(event, can_edit=can_tend(event["family"]))
+        if event.get("story") and can_see_story(event["story"]):
             story = get_story(event["story"])
             teller = story["teller"]["first"] if story["teller"] else "a record"
-            entry["note"] = f"1 {story['type']} story · {teller}"
+            entry["note"] = entry.get("note") or f"1 {story['type']} story · {teller}"
+        else:
+            entry.pop("story", None)
         entries.append(entry)
 
     # births and events in the same year: keep births first
@@ -679,26 +686,75 @@ def timeline_title():
     return "Two branches, one century" if timeline_sides() else "Your family through the years"
 
 
+def side_class(side):
+    """'a', 'b' or 'both': which color a family line is drawn in, whatever the family is called.
+    The timeline's left column is 'a', so the timeline and map agree."""
+    sides = [name for name, _ in timeline_sides()]
+    return "ab"[sides.index(side)] if side in sides else "both"
+
+
+def side_options():
+    """The family lines something can belong to, for the timeline and map forms."""
+    return [("both", "The whole family")] + [(side, f"The {name} side") for side, name in timeline_sides()]
+
+
 # ---------- Map ----------
 
 def places():
     result = []
+    stories = all_stories()
     for place_id, place in PLACES.items():
         if place["family"] not in VIEWER_FAMILIES:
             continue
-        count = len([s for s in all_stories() if s.get("place") == place_id])
-        result.append(dict(place, id=place_id, story_count=count))
+        count = len([s for s in stories if s.get("place") == place_id])
+        result.append(dict(place, id=place_id, story_count=count, pinned=place["lat"] is not None,
+                           can_edit=can_tend(place["family"])))
     return result
 
 
+def get_place(place_id):
+    place = PLACES.get(place_id)
+    if not place or place["family"] not in VIEWER_FAMILIES:
+        return None
+    return dict(place, id=place_id)
+
+
+def miles_between(a, b):
+    """Distance over the earth's surface between two places with pins, in miles."""
+    lat1, lng1, lat2, lng2 = map(math.radians, (a["lat"], a["lng"], b["lat"], b["lng"]))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lng2 - lng1) / 2) ** 2
+    return 3958.8 * 2 * math.asin(math.sqrt(h))
+
+
 def journeys():
-    return [dict(j, story=get_story(j["story"]) if j["story"] and can_see_story(j["story"]) else None)
-            for j in JOURNEYS if j["family"] in VIEWER_FAMILIES]
+    result = []
+    for j in JOURNEYS:
+        if j["family"] not in VIEWER_FAMILIES:
+            continue
+        start, end = PLACES[j["from"]], PLACES[j["to"]]
+        pinned = start["lat"] is not None and end["lat"] is not None
+        result.append(dict(
+            j, story=get_story(j["story"]) if j["story"] and can_see_story(j["story"]) else None,
+            start=dict(start, id=j["from"]), end=dict(end, id=j["to"]),
+            miles=round(miles_between(start, end)) if pinned else None,
+            can_edit=can_tend(j["family"])))
+    return result
+
+
+def get_journey(journey_id):
+    return next((j for j in journeys() if j["id"] == journey_id), None)
+
+
+def get_event(event_id):
+    return next((dict(e) for e in EVENTS if e["id"] == event_id and e["family"] in VIEWER_FAMILIES), None)
 
 
 def map_summary():
     trips = journeys()
-    return {"homelands": len(places()), "journeys": len(trips), "miles": JOURNEY_MILES if trips else 0}
+    miles = sum(j["miles"] or 0 for j in trips)
+    # rounded, like the distances people remember: "about 4,600 miles"
+    return {"homelands": len(places()), "journeys": len(trips),
+            "miles": int(round(miles, -2)) if miles >= 1000 else int(round(miles))}
 
 
 # ---------- Members and invites ----------
@@ -769,6 +825,11 @@ def archive_counts():
     return counts
 
 
+def stories_in(family_id):
+    """The stories shared in one tree, for linking timeline events and journeys to."""
+    return [s for s in all_stories() if s["family"] == family_id]
+
+
 def can_see_record(record_id):
     record = RECORDS.get(record_id)
     return bool(record) and record["family"] in VIEWER_FAMILIES
@@ -812,5 +873,13 @@ def storyteller_options():
     return options
 
 
-def questions():
-    return QUESTIONS
+def questions(family_id=None):
+    """The recorder's interview questions: the tree's own list, or the ones every tree starts with."""
+    own = FAMILY_QUESTIONS.get(family_id)
+    return [q["text"] for q in own] if own else QUESTIONS
+
+
+def family_questions(family_id):
+    """The questions as the Keeper edits them, with ids once the tree has its own list."""
+    own = FAMILY_QUESTIONS.get(family_id)
+    return own if own else [{"id": None, "text": text} for text in QUESTIONS]

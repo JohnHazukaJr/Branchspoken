@@ -19,7 +19,12 @@
     {% if sent %}
       <section class="invite-ready" id="invite-ready" aria-labelledby="ready-heading">
         <p class="eyebrow">Invite ready</p>
-        <h2 id="ready-heading">Now send it to {{ sent.first_name }}.</h2>
+        {% if emailed %}
+          <h2 id="ready-heading">We emailed {{ sent.first_name }} the invite.</h2>
+          <p>It went to {{ sent.email }}. You can send it again yourself, or copy it into a text.</p>
+        {% else %}
+          <h2 id="ready-heading">Now send it to {{ sent.first_name }}.</h2>
+        {% endif %}
         <p>{{ sent.first_name }} is in the tree as pending. When they join with this link and the name
           <strong>{{ sent.first_name }} {{ sent.last_name }}</strong>, their account takes their place.</p>
         <label for="invite-message">Your message</label>
@@ -33,7 +38,7 @@
 
     <section class="invite" aria-labelledby="invite-heading">
       <h2 id="invite-heading">Invite someone who remembers.</h2>
-      <p>They can add stories by voice. No account setup for grandparents.</p>
+      <p>They can add stories by voice. Joining takes a name, an email and a password, and anyone in the family can record a grandparent's stories for them.</p>
 
       <form action="{{ url_for('family') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -62,7 +67,7 @@
 
       <div class="invite-link">
         <label for="invite-url">Or share this link</label>
-        <input type="text" id="invite-url" value="branchspoken.com/join?code={{ invite_code }}" readonly>
+        <input type="text" id="invite-url" value="{{ join_url }}?code={{ invite_code }}" readonly>
         <button class="button button-outline" type="button" data-copy="invite-url">Copy link</button>
       </div>
 
@@ -74,6 +79,34 @@
         </form>
       {% endif %}
     </section>
+
+    {% if is_keeper %}
+      <section class="tree-settings" id="tree-settings" aria-labelledby="settings-heading">
+        <h2 class="eyebrow" id="settings-heading">Tree settings</h2>
+        {% if message %}<p class="form-message" role="status">{{ message }}</p>{% endif %}
+
+        <form action="{{ url_for('rename_family') }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="tree-name">The tree's name</label>
+          <div class="inline-field">
+            <input type="text" id="tree-name" name="name" value="{{ family_name }}" maxlength="80" required>
+            <button class="button button-small" type="submit">Rename</button>
+          </div>
+        </form>
+
+        <form action="{{ url_for('family_questions') }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="questions">Interview questions for the recorder, one per line</label>
+          <textarea id="questions" name="questions" rows="8">{{ questions|map(attribute="text")|join("\n") }}</textarea>
+          <div class="ready-actions">
+            <button class="button button-small" type="submit">Save questions</button>
+            {% if questions and questions[0].id %}
+              <button class="button button-small button-outline" type="submit" name="reset" value="1">Use the starting questions</button>
+            {% endif %}
+          </div>
+        </form>
+      </section>
+    {% endif %}
 
     <section aria-labelledby="members-heading">
       <h2 class="eyebrow" id="members-heading">Members</h2>

@@ -78,7 +78,10 @@ def update_person(person_id, form, files):
                WHERE id = %(id)s""",
             dict(details, id=person_id))
         if photo:
+            cur.execute("SELECT photo FROM people WHERE id = %s", (person_id,))
+            old_photo = cur.fetchone()["photo"]
             cur.execute("UPDATE people SET photo = %s WHERE id = %s", (photo, person_id))
+            remove_upload(cur, old_photo)
     conn.commit()
 
 

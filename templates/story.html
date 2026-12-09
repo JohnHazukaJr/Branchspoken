@@ -42,7 +42,11 @@
 
       {% if story.photo %}
         <figure>
-          <img src="{{ story.photo|media_url }}" alt="{{ story.photo_alt }}">
+          {% if story.photo|media_exists %}
+            <img src="{{ story.photo|media_url }}" alt="{{ story.photo_alt }}">
+          {% else %}
+            <p class="missing-media">The photo for this story is missing.</p>
+          {% endif %}
           <figcaption>{{ story.photo_caption }}</figcaption>
         </figure>
       {% endif %}

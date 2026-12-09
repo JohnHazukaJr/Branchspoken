@@ -498,13 +498,14 @@ def delete_account(user_id, password, families, people):
 
     conn = get_db()
     with conn.cursor() as cur:
-        # stories only about people who are going
+        # stories shared in the trees that are going, and stories only about people who are going
         cur.execute(
             """SELECT s.id FROM stories s
-               WHERE EXISTS (SELECT 1 FROM story_subjects WHERE story_id = s.id)
-                 AND NOT EXISTS (SELECT 1 FROM story_subjects
-                                 WHERE story_id = s.id AND NOT (person_id = ANY(%s)))""",
-            (people,))
+               WHERE s.family_id = ANY(%s)
+                  OR (EXISTS (SELECT 1 FROM story_subjects WHERE story_id = s.id)
+                      AND NOT EXISTS (SELECT 1 FROM story_subjects
+                                      WHERE story_id = s.id AND NOT (person_id = ANY(%s))))""",
+            (families, people))
         for story in cur.fetchall():
             delete_story_with(cur, story["id"])
         cur.execute("UPDATE stories SET teller_id = NULL WHERE teller_id = ANY(%s)", (people,))
@@ -526,3 +527,29 @@ def delete_account(user_id, password, families, people):
         for path in files:
             remove_upload(cur, path)
     conn.commit()
+
+
+# ---------- The tree's name and interview questions ----------
+
+def rename_family(family_id, name):
+    name = " ".join(name.split())[:80]
+    if not name:
+        raise AccountError("Give your tree a name.")
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("UPDATE families SET name = %s WHERE id = %s", (name, family_id))
+    conn.commit()
+    return name
+
+
+def save_questions(family_id, text):
+    """The recorder's questions for this tree, one per line. Empty goes back to the starting list."""
+    questions = [" ".join(line.split())[:200] for line in text.splitlines() if line.strip()][:40]
+    conn = get_db()
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM family_questions WHERE family_id = %s", (family_id,))
+        for position, question in enumerate(questions):
+            cur.execute("INSERT INTO family_questions (family_id, position, text) VALUES (%s, %s, %s)",
+                        (family_id, position, question))
+    conn.commit()
+    return questions

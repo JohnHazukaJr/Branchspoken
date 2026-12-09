@@ -1,7 +1,7 @@
 -- Branch Spoken database
 -- Running this file drops and recreates every table.
 
-DROP TABLE IF EXISTS questions, events, journeys, story_records, story_subjects,
+DROP TABLE IF EXISTS family_questions, questions, events, journeys, story_records, story_subjects,
     stories, records, places, members, users, family_branches, families,
     parents, people CASCADE;
 
@@ -86,8 +86,8 @@ CREATE TABLE places (
     side       TEXT NOT NULL,
     families   TEXT,
     years      TEXT,
-    map_x      INTEGER,                         -- pin position on the map, in percent;
-    map_y      INTEGER                          -- empty for places added from a story, not pinned yet
+    lat        DOUBLE PRECISION,                -- where the pin goes on the map;
+    lng        DOUBLE PRECISION                 -- empty for places added from a story, not pinned yet
 );
 
 
@@ -111,6 +111,7 @@ CREATE TABLE records (
 
 CREATE TABLE stories (
     id            TEXT PRIMARY KEY,
+    family_id     TEXT NOT NULL REFERENCES families (id) ON DELETE CASCADE,  -- the tree it was shared in
     title         TEXT NOT NULL,
     type          TEXT NOT NULL CHECK (type IN ('voice', 'photo', 'record', 'text')),
     teller_id     TEXT REFERENCES people (id),  -- empty for stories narrated from a record
@@ -118,7 +119,7 @@ CREATE TABLE stories (
     year          INTEGER,
     minutes       INTEGER,
     detail        TEXT,
-    place_id      TEXT REFERENCES places (id),
+    place_id      TEXT REFERENCES places (id) ON DELETE SET NULL,
     added         DATE NOT NULL DEFAULT CURRENT_DATE,
     excerpt       TEXT,
     body          TEXT NOT NULL,                -- paragraphs separated by a blank line
@@ -154,12 +155,11 @@ CREATE TABLE journeys (
     id         SERIAL PRIMARY KEY,
     family_id  TEXT NOT NULL REFERENCES families (id) ON DELETE CASCADE,
     year       INTEGER NOT NULL,
-    from_place TEXT NOT NULL REFERENCES places (id),
-    to_place   TEXT NOT NULL REFERENCES places (id),
+    from_place TEXT NOT NULL REFERENCES places (id) ON DELETE CASCADE,
+    to_place   TEXT NOT NULL REFERENCES places (id) ON DELETE CASCADE,
     side       TEXT NOT NULL,
     text       TEXT NOT NULL,
-    story_id   TEXT REFERENCES stories (id),
-    path       TEXT NOT NULL                    -- SVG curve drawn on the map
+    story_id   TEXT REFERENCES stories (id) ON DELETE SET NULL
 );
 
 CREATE TABLE events (
@@ -168,7 +168,7 @@ CREATE TABLE events (
     year     INTEGER NOT NULL,
     title    TEXT NOT NULL,
     side     TEXT NOT NULL,
-    story_id TEXT REFERENCES stories (id),
+    story_id TEXT REFERENCES stories (id) ON DELETE SET NULL,
     note     TEXT,
     anchor   TEXT
 );
@@ -176,7 +176,16 @@ CREATE TABLE events (
 
 -- ---------- Interview questions for the recorder ----------
 
+-- the questions every tree starts with
 CREATE TABLE questions (
     position INTEGER PRIMARY KEY,
     text     TEXT NOT NULL
+);
+
+-- a tree's own list, once its Keeper changes it
+CREATE TABLE family_questions (
+    id        SERIAL PRIMARY KEY,
+    family_id TEXT NOT NULL REFERENCES families (id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL,
+    text      TEXT NOT NULL
 );

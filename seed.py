@@ -20,7 +20,7 @@ from data import (EVENTS, FAMILIES, JOURNEYS, MEMBERS, PEOPLE, PLACES,
 
 load_dotenv()
 
-# records, places, journeys and events belong to this tree unless they say otherwise
+# stories, records, places, journeys and events belong to this tree unless they say otherwise
 DEFAULT_FAMILY = "miller"
 
 
@@ -87,9 +87,10 @@ def seed(conn):
 
         for place_id, p in PLACES.items():
             cur.execute(
-                """INSERT INTO places (id, family_id, name, short_name, side, families, years, map_x, map_y)
+                """INSERT INTO places (id, family_id, name, short_name, side, families, years, lat, lng)
                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (place_id, p.get("family", DEFAULT_FAMILY), p["name"], p["short"], p["side"], p["families"], p["years"], p["x"], p["y"]))
+                (place_id, p.get("family", DEFAULT_FAMILY), p["name"], p["short"], p["side"], p["families"], p["years"],
+                 p.get("lat"), p.get("lng")))
 
         for position, (rid, r) in enumerate(RECORDS.items()):
             cur.execute(
@@ -101,11 +102,11 @@ def seed(conn):
 
         for sid, s in STORIES.items():
             cur.execute(
-                """INSERT INTO stories (id, title, type, teller_id, era, year, minutes, detail, place_id,
+                """INSERT INTO stories (id, family_id, title, type, teller_id, era, year, minutes, detail, place_id,
                                         added, excerpt, body, photo, photo_alt, photo_caption,
                                         audio, audio_length, records_note)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (sid, s["title"], s["type"], s["teller"], s.get("era"), s.get("year"), s.get("minutes"),
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (sid, s.get("family", DEFAULT_FAMILY), s["title"], s["type"], s["teller"], s.get("era"), s.get("year"), s.get("minutes"),
                  s.get("detail"), s.get("place"), s["added"], s.get("excerpt"), "\n\n".join(s["body"]),
                  s.get("photo"), s.get("photo_alt"), s.get("photo_caption"), s.get("audio"),
                  s.get("audio_length"), s.get("records_note")))
@@ -120,9 +121,9 @@ def seed(conn):
 
         for j in JOURNEYS:
             cur.execute(
-                """INSERT INTO journeys (family_id, year, from_place, to_place, side, text, story_id, path)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                (j.get("family", DEFAULT_FAMILY), j["year"], j["from"], j["to"], j["side"], j["text"], j["story"], j["path"]))
+                """INSERT INTO journeys (family_id, year, from_place, to_place, side, text, story_id)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                (j.get("family", DEFAULT_FAMILY), j["year"], j["from"], j["to"], j["side"], j["text"], j["story"]))
 
         for e in EVENTS:
             cur.execute(

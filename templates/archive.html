@@ -43,6 +43,11 @@
       {% endfor %}
     </ul>
 
+    {% if not items %}
+      <p class="empty-message">Old photos, certificates, letters and recipe cards all belong here.
+        Tap <a href="{{ url_for('scan') }}">Scan</a> to add the first one.</p>
+    {% endif %}
+
     {% if waiting %}
       <aside class="waiting" aria-labelledby="waiting-heading">
         <p class="eyebrow" id="waiting-heading">Story waiting in a record</p>

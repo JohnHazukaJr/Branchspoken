@@ -22,8 +22,10 @@
   <main>
 
     <figure class="portrait">
-      {% if person.photo %}
+      {% if person.photo|media_exists %}
         <img src="{{ person.photo|media_url }}" alt="Portrait of {{ person.name }}">
+      {% else %}
+        <span class="portrait-initials" aria-hidden="true">{{ person.first[:1] }}{{ person.last[:1] }}</span>
       {% endif %}
       <figcaption>{{ person.photo_caption or person.first }}</figcaption>
     </figure>

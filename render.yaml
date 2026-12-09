@@ -1,0 +1,51 @@
+# Render Blueprint: New > Blueprint on render.com, then pick this repository.
+# It creates the web service, a disk for recordings and photos, and the database.
+# Once it's live, open the service's Shell and run:  python seed.py --empty
+# After a change to schema.sql, run:                 psql "$DATABASE_URL" -f upgrade.sql
+
+services:
+  - type: web
+    name: branchspoken
+    runtime: python
+    plan: starter                 # disks need a paid instance
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app
+    healthCheckPath: /
+    disk:
+      name: uploads
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.6"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: branchspoken-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: WEB_CONCURRENCY
+        value: "2"
+      # an email account that can send over SMTP, for password resets and invites
+      - key: MAIL_SERVER
+        sync: false
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+
+databases:
+  - name: branchspoken-db
+    databaseName: branchspoken
+    user: branchspoken
+    postgresMajorVersion: "17"

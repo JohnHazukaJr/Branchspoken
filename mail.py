@@ -10,6 +10,11 @@ import smtplib
 from email.message import EmailMessage
 
 
+def configured():
+    """True once MAIL_SERVER is set, so emails really go out."""
+    return bool(os.environ.get("MAIL_SERVER", "").strip())
+
+
 def send(to, subject, body):
     server = os.environ.get("MAIL_SERVER", "").strip()
     if not server:
