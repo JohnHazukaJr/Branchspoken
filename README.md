@@ -42,6 +42,7 @@ branchspoken/
 ├── events.py             # Adding, editing and removing moments on the timeline
 ├── places.py             # Places and journeys on the map
 ├── mail.py               # Sends password reset and invite emails (or prints them while trying it out)
+├── storage.py            # Keeps recordings and photos in uploads/, or in a bucket online
 ├── requirements-dev.txt  # Adds pytest for running the tests
 ├── tests/                # Automated tests (pytest)
 ├── uploads/              # Recordings and photos families add (not in git)
@@ -234,7 +235,7 @@ They cover a brand-new empty site, signing up and in, account settings, the top 
 - Database queries use parameters, and templates escape everything people type.
 - Uploads are capped at 25 MB and must really be audio or images: the file's contents are checked, not just its name.
 - Uploaded files get random names, live outside `static/`, and are only served to people who can see the story, person or shoebox item they belong to. A recording kept while a form is fixed is only served to the person who made it.
-- The map's pictures come from OpenStreetMap and its town search from OpenStreetMap's Nominatim, straight from the visitor's browser. They're told which site is asking, but not which page or family. Nothing else on the site talks to another service.
+- The map's pictures come from OpenStreetMap and its town search from OpenStreetMap's Nominatim, straight from the visitor's browser. They're told which site is asking, but not which page or family. If uploads are kept in a bucket, recordings and photos load from there too, through private links that expire after an hour. Nothing else on the site talks to another service.
 
 ## Putting it online (Render)
 
@@ -251,8 +252,20 @@ The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which list
 | `UPLOAD_DIR` | A folder on a persistent disk, e.g. `/var/data/uploads` |
 | `DB_POOL_SIZE` | Optional. Database connections each worker keeps open (4 if it's not set, one per thread). Workers × this has to stay under the database's connection limit |
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | An email account that can send over SMTP, for password reset links and invites |
+| `STORAGE_BUCKET`, `STORAGE_ENDPOINT`, `STORAGE_KEY_ID`, `STORAGE_SECRET`, `STORAGE_REGION` | Optional, instead of `UPLOAD_DIR`: an S3-compatible bucket for recordings and photos (see below) |
 
 **Uploads need a persistent disk.** A Render web service's own files are wiped on every deploy and restart, so recordings and photos saved there disappear. Add a disk to the service (Render calls it a persistent disk, mounted at e.g. `/var/data`) and point `UPLOAD_DIR` at a folder on it. If the site runs with `SESSION_COOKIE_SECURE` on and `UPLOAD_DIR` isn't set, it logs a warning at startup. To check it, upload a photo, use Manual Deploy > Restart service, and open the photo again. Render backs up the disk daily, and families can download their own copy at any time from the Family page.
+
+**On Render's free plan, use a bucket instead.** Free web services can't have a disk, so keep uploads in an S3-compatible bucket: Cloudflare R2 and Backblaze B2 both have a free allowance. Make a private bucket and an access key that can read and write it, then set:
+
+| Setting | Cloudflare R2 | Backblaze B2 |
+| --- | --- | --- |
+| `STORAGE_BUCKET` | The bucket's name | The bucket's name |
+| `STORAGE_ENDPOINT` | `https://<account id>.r2.cloudflarestorage.com` | The bucket's S3 endpoint with `https://` in front, e.g. `https://s3.us-west-004.backblazeb2.com` |
+| `STORAGE_KEY_ID`, `STORAGE_SECRET` | An R2 API token's Access Key ID and Secret Access Key | An application key's keyID and applicationKey |
+| `STORAGE_REGION` | `auto` | The region in the endpoint, e.g. `us-west-004` |
+
+Leave `UPLOAD_DIR` unset. The bucket stays private: when someone in the family opens a recording or photo, the site checks they're allowed to see it, then sends them to a link straight to the bucket that stops working after an hour.
 
 The first time, create the tables by running this from the service's Shell. It leaves out the sample family and its demo accounts, so the first family to sign up starts their own tree:
 

@@ -2,6 +2,7 @@
 
 import io
 
+import storage
 from conftest import form_error, page
 
 
@@ -78,10 +79,10 @@ def test_deleting_removes_the_uploaded_recording(daniel, app):
     # told by Daniel himself, so he's allowed to delete it
     daniel.post("/add-memory", data={"storyteller": "me", "title": "The ice storm", "about": ["henry"],
                                      "audio": (io.BytesIO(wav), "storm.wav")}, content_type="multipart/form-data")
-    assert len(list(memories.UPLOAD_DIR.iterdir())) == 1
+    assert len(list(storage.UPLOAD_DIR.iterdir())) == 1
 
     daniel.post("/stories/the-ice-storm/delete")
-    assert list(memories.UPLOAD_DIR.iterdir()) == []
+    assert list(storage.UPLOAD_DIR.iterdir()) == []
 
 
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
@@ -97,7 +98,7 @@ def test_a_rolled_back_delete_keeps_the_recording(daniel, app):
         memories.delete_story_with(db.get_db().cursor(), "the-ice-storm")
         # something goes wrong before the change is saved
         app.do_teardown_appcontext(RuntimeError("boom"))
-    assert len(list(memories.UPLOAD_DIR.iterdir())) == 1
+    assert len(list(storage.UPLOAD_DIR.iterdir())) == 1
     assert daniel.get("/stories/the-ice-storm").status_code == 200
 
 
@@ -109,7 +110,7 @@ def test_a_form_problem_leaves_no_stray_files(thomas, app):
         "photo": (io.BytesIO(PNG), "snow.png"), "audio": (io.BytesIO(b"not audio" * 4), "x.wav")},
         content_type="multipart/form-data")
     assert "isn't an audio file" in form_error(response)
-    assert not memories.UPLOAD_DIR.exists() or list(memories.UPLOAD_DIR.iterdir()) == []
+    assert not storage.UPLOAD_DIR.exists() or list(storage.UPLOAD_DIR.iterdir()) == []
 
 
 def test_story_years_cant_be_in_the_future(daniel):
@@ -129,4 +130,4 @@ def test_unused_kept_recordings_are_cleaned_up(daniel, app):
     # second try sends a different recording and works
     daniel.post("/add-memory", data={"storyteller": "me", "title": "Storm", "about": ["henry"],
                                      "audio": (io.BytesIO(WAV), "b.wav")}, content_type="multipart/form-data")
-    assert len(list(memories.UPLOAD_DIR.iterdir())) == 1
+    assert len(list(storage.UPLOAD_DIR.iterdir())) == 1

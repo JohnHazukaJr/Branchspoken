@@ -24,7 +24,7 @@ os.environ.setdefault("SECRET_KEY", "tests-only-secret")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import memories  # noqa: E402
+import storage  # noqa: E402
 import seed  # noqa: E402
 from app import app as flask_app  # noqa: E402
 from app import limiter  # noqa: E402
@@ -45,7 +45,7 @@ def app(tmp_path, monkeypatch):
     flask_app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
     limiter.enabled = False
     # uploads go to a temporary folder, not the real uploads/
-    monkeypatch.setattr(memories, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(storage, "UPLOAD_DIR", tmp_path / "uploads")
     yield flask_app
     flask_app.config.update(WTF_CSRF_ENABLED=True)
     limiter.enabled = True

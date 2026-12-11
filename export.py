@@ -10,12 +10,12 @@ import io
 import json
 import tempfile
 import zipfile
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import accounts
 import family as fam
-import memories
+import storage
 
 STATIC_DIR = Path(__file__).with_name("static")
 
@@ -41,14 +41,9 @@ def _cells(values):
     return ["'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v for v in values]
 
 
-def _file_for(path):
-    """Where an uploaded or sample file lives on disk, or None if it's gone missing."""
-    if not path:
-        return None
-    if path.startswith("uploads/"):
-        found = memories.UPLOAD_DIR / path.removeprefix("uploads/")
-    else:
-        found = STATIC_DIR / path
+def _sample_file(path):
+    """Where one of the sample family's files lives in static/, or None if it isn't there."""
+    found = STATIC_DIR / path
     return found if found.is_file() else None
 
 
@@ -72,14 +67,22 @@ def family_zip(family_id):
 
         def add_file(path, folder, stem):
             """Copy a recording, photo or scan in. Returns its name in the zip."""
-            found = _file_for(path)
-            if not found:
-                if path:
-                    missing.append(f"{stem} ({path})")
+            if not path:
                 return None
-            name = f"{folder}/{stem}{found.suffix.lower()}"
+            upload = path.removeprefix("uploads/") if path.startswith("uploads/") else None
+            found = None if upload else _sample_file(path)
+            if not (storage.exists(upload) if upload else found):
+                missing.append(f"{stem} ({path})")
+                return None
+            name = f"{folder}/{stem}{Path(path).suffix.lower()}"
             # sound and pictures are already compressed
-            z.write(found, name, compress_type=zipfile.ZIP_STORED)
+            if found:
+                z.write(found, name, compress_type=zipfile.ZIP_STORED)
+            else:
+                entry = zipfile.ZipInfo(name, date_time=datetime.now().timetuple()[:6])
+                entry.compress_type = zipfile.ZIP_STORED
+                with z.open(entry, "w") as out:
+                    storage.copy_to(upload, out)
             return name
 
         # people

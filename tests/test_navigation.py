@@ -7,7 +7,7 @@ import zipfile
 
 import psycopg
 
-import memories
+import storage
 from conftest import TEST_DATABASE_URL, page
 
 
@@ -53,7 +53,7 @@ def test_downloading_the_family(thomas):
 
 
 def test_the_download_includes_uploaded_files(thomas):
-    folder = memories.UPLOAD_DIR
+    folder = storage.UPLOAD_DIR
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "ruth-portrait.jpg").write_bytes(b"photo bytes")
     with psycopg.connect(TEST_DATABASE_URL) as conn:

@@ -23,6 +23,7 @@ import invites
 import memories
 import places as mapbook
 import relatives
+import storage
 
 REQUIRED_SETTINGS = ["SECRET_KEY", "DATABASE_URL"]
 missing = [name for name in REQUIRED_SETTINGS if not os.environ.get(name)]
@@ -44,9 +45,10 @@ app.config.update(
 db.init_app(app)
 
 # online, recordings and photos saved inside the app's own folder are lost on the next deploy
-if app.config["SESSION_COOKIE_SECURE"] and not os.environ.get("UPLOAD_DIR"):
-    app.logger.warning("UPLOAD_DIR isn't set, so uploads are saved in %s and won't survive a redeploy. "
-                       "Point it at a persistent disk.", memories.UPLOAD_DIR)
+if app.config["SESSION_COOKIE_SECURE"] and not os.environ.get("UPLOAD_DIR") and not storage.in_bucket():
+    app.logger.warning("Neither UPLOAD_DIR nor STORAGE_BUCKET is set, so uploads are saved in %s and won't "
+                       "survive a redeploy. Point UPLOAD_DIR at a persistent disk, or use a bucket.",
+                       storage.UPLOAD_DIR)
 
 # behind a host like Render, trust its proxy for the visitor's address and https,
 # so rate limits count each visitor separately and emailed links start with https://
@@ -62,14 +64,20 @@ limiter = Limiter(get_remote_address, app=app, storage_uri="memory://")
 
 # ---------- Security headers ----------
 
+# recordings and photos kept in a bucket are loaded straight from it
+_bucket = ""
+if storage.in_bucket():
+    _parts = urlsplit(storage.ENDPOINT)
+    _bucket = f" {_parts.scheme}://{_parts.netloc}"
+
 CONTENT_POLICY = "; ".join([
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'",   # map pins set their spot inline
     "font-src https://fonts.gstatic.com",
     # blob: shows a picked photo before it's saved; the map's tiles come from OpenStreetMap
-    "img-src 'self' data: blob: https://tile.openstreetmap.org",
-    "media-src 'self' blob:",
+    "img-src 'self' data: blob: https://tile.openstreetmap.org" + _bucket,
+    "media-src 'self' blob:" + _bucket,
     "connect-src 'self' https://nominatim.openstreetmap.org",   # "Find a town" on the map
     "form-action 'self'",
     "frame-ancestors 'none'",
@@ -266,7 +274,7 @@ def media_exists(path):
     if not path:
         return False
     if path.startswith("uploads/"):
-        return (memories.UPLOAD_DIR / path.removeprefix("uploads/")).is_file()
+        return storage.exists(path.removeprefix("uploads/"))
     return (Path(app.static_folder) / path).is_file()
 
 
@@ -949,7 +957,10 @@ def media(filename):
     path = f"uploads/{filename}"
     if not fam.can_see_media(path) and path not in session.get("kept_uploads", []):
         abort(404)
-    return send_from_directory(memories.UPLOAD_DIR, filename)
+    if storage.in_bucket():
+        # the family check is done, so hand over a link to the bucket that stops working in an hour
+        return redirect(storage.link(filename))
+    return send_from_directory(storage.UPLOAD_DIR, filename)
 
 
 # ---------- Exploring ----------

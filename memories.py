@@ -1,20 +1,18 @@
 """Saving new stories from the recorder."""
 
-import os
 import re
 import secrets
 from datetime import date
-from pathlib import Path
 
 from flask import g, has_app_context
 
 import db
+import storage
 from accounts import unique_id
 from db import get_db
 
 # uploads live outside static/ so they're only served to the family (see /media in app.py).
-# Online, set UPLOAD_DIR to a disk that survives restarts, like a Render persistent disk.
-UPLOAD_DIR = Path(os.environ.get("UPLOAD_DIR") or Path(__file__).with_name("uploads"))
+# Where they're kept, a folder or a bucket online, is up to storage.py.
 
 
 class StoryError(Exception):
@@ -62,9 +60,8 @@ def save_upload(file, expected):
             raise StoryError("That recording isn't an audio file we can play. Try MP3, M4A, WAV, OGG or WebM.")
         raise StoryError("That photo isn't an image we can show. Try JPG, PNG, GIF or WebP.")
 
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     name = f"{secrets.token_urlsafe(16)}.{extension}"
-    file.save(UPLOAD_DIR / name)
+    storage.save(name, file)
     path = f"uploads/{name}"
     _clean_up_if_unused(path)
     return path
@@ -81,7 +78,7 @@ def in_use(cur, path):
 
 
 def _delete_file(path):
-    (UPLOAD_DIR / path.removeprefix("uploads/")).unlink(missing_ok=True)
+    storage.delete(path.removeprefix("uploads/"))
 
 
 def _clean_up_if_unused(path):
@@ -236,11 +233,10 @@ def kept_upload(path, expected):
     """A recording kept from an earlier try at the form, if it's really one of ours and unused."""
     if not path or not re.fullmatch(r"uploads/[\w-]{22}\.(webm|ogg|wav|mp3|m4a|jpg|png|gif|webp)", path):
         return None
-    found = UPLOAD_DIR / path.removeprefix("uploads/")
-    if not found.is_file():
+    start = storage.first_bytes(path.removeprefix("uploads/"))
+    if start is None:
         return None
-    with found.open("rb") as f:
-        kind, _ = _kind_of_file(f.read(16))
+    kind, _ = _kind_of_file(start)
     if kind != expected:
         return None
     with get_db().cursor() as cur:
