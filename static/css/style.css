@@ -566,8 +566,8 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  /* keep all three faces in a square on a phone */
-  object-position: 50% 12%;
+  /* the whole tree fits in a square on a phone */
+  object-position: 50% 65%;
 }
 
 .page-welcome h1 {

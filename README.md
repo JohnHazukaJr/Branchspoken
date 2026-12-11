@@ -286,4 +286,4 @@ The map uses OpenStreetMap's free tile and search servers, which are fine for a 
 
 ## Credits
 
-The welcome page photo is by [Andrea Mimbacas](https://www.pexels.com/@andrea-mimbacas-2154454169/) on [Pexels](https://www.pexels.com/photo/family-portrait-in-autumn-park-37458782/), used under the [Pexels license](https://www.pexels.com/license/).
+The welcome page photo is by [Ruedi von Erlach](https://unsplash.com/@hnoefclbri) on [Unsplash](https://unsplash.com/photos/ScfxEze8EZA), used under the [Unsplash License](https://unsplash.com/license).
