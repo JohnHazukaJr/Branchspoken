@@ -553,8 +553,21 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .page-welcome .hero {
-  margin-bottom: 1.75rem;
+  margin: 0 0 1.75rem;
   aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  background: var(--tan);
+  box-shadow: 0 18px 40px -18px rgb(43 38 34 / 0.45);
+}
+
+.page-welcome .hero img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* keep all three faces in a square on a phone */
+  object-position: 50% 12%;
 }
 
 .page-welcome h1 {
@@ -2947,6 +2960,9 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   .page-welcome .hero {
     grid-row: 1 / span 2;
     margin: 0;
+    aspect-ratio: 4 / 5;
+    max-height: calc(100vh - 6rem);
+    justify-self: center;
   }
 
   .page-welcome .fine-print {

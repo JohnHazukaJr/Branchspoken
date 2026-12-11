@@ -248,5 +248,5 @@ def test_missing_pictures_fall_back_gracefully(daniel):
 
 
 def test_the_welcome_page_has_its_picture(client):
-    assert "/static/images/welcome.svg" in page(client.get("/"))
-    assert client.get("/static/images/welcome.svg").status_code == 200
+    assert "/static/images/welcome.jpg" in page(client.get("/"))
+    assert client.get("/static/images/welcome.jpg").status_code == 200

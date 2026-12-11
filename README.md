@@ -59,7 +59,7 @@ branchspoken/
 │   ├── css/
 │   │   └── style.css     # Styles shared by every page
 │   ├── images/
-│   │   └── welcome.svg   # The welcome page's picture
+│   │   └── welcome.jpg   # The welcome page's photo (see Credits)
 │   ├── icons/            # App icons for the browser and home screen
 │   ├── vendor/leaflet/   # Leaflet 1.9.4, which draws the map (BSD-2-Clause, see its LICENSE)
 │   └── js/
@@ -283,3 +283,7 @@ The rate limiter keeps its counts in memory, so they reset when the service rest
 
 The map uses OpenStreetMap's free tile and search servers, which are fine for a family site but ask heavy users to run their own or pay for a provider. To switch, change `TILES` in `static/js/map.js` and the two OpenStreetMap addresses in `CONTENT_POLICY` in `app.py`.
 
+
+## Credits
+
+The welcome page photo is by [Andrea Mimbacas](https://www.pexels.com/@andrea-mimbacas-2154454169/) on [Pexels](https://www.pexels.com/photo/family-portrait-in-autumn-park-37458782/), used under the [Pexels license](https://www.pexels.com/license/).
