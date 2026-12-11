@@ -124,7 +124,6 @@ STORIES = {
         "photo": "images/train-ticket.jpg",
         "photo_alt": "A worn train ticket from Chicago to Minneapolis",
         "photo_caption": "Train ticket, Chicago to Minneapolis",
-        "audio": "audio/ruths-first-winter.mp3", "audio_length": "4 min 10 sec",
         "records": ["ruth-ticket", "ruth-directory"],
         "records_note": "The train name and date come from her ticket stub, and the address comes from the 1952 Minneapolis city directory.",
         "excerpt": "She had one wool coat and swore she would never get used to the snow.",
@@ -253,7 +252,7 @@ RECORDS = {
     "sullivan-wedding": {
         "title": "Wedding, St. Brigid's", "kind": "photo", "year": "1958", "people": "Henry & Margaret",
         "image": "images/archive/sullivan-wedding.jpg",
-        "alt": "Henry and Margaret on the church steps on their wedding day",
+        "alt": "St. Brigid's Church on Henry and Margaret's wedding day",
     },
     "letter-from-korea": {
         "title": "Letter to Ruth", "kind": "letter", "year": "1951", "people": "3 pages",
@@ -261,9 +260,9 @@ RECORDS = {
         "alt": "Handwritten letter from Walter to Ruth",
     },
     "lake-cabin": {
-        "title": "The lake cabin", "kind": "photo", "year": "c. 1965", "people": "3 people tagged",
+        "title": "The lake cabin", "kind": "photo", "year": "c. 1965", "people": "The Millers",
         "image": "images/archive/lake-cabin.jpg",
-        "alt": "The Miller family on the dock at the lake cabin",
+        "alt": "The lake cabin and its dock on the water",
     },
     "ruth-birth": {
         "title": "Birth record", "kind": "record", "year": "1931", "people": "Ruth",

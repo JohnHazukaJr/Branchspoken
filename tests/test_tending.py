@@ -5,7 +5,9 @@ import json
 import re
 import zipfile
 
-from conftest import form_error, page
+import psycopg
+
+from conftest import TEST_DATABASE_URL, form_error, page
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
@@ -240,11 +242,19 @@ def test_the_recorder_asks_for_the_reply_only_once(daniel):
 # ---------- Missing pictures ----------
 
 def test_missing_pictures_fall_back_gracefully(daniel):
-    # the sample family's portraits and scans aren't in the repository
+    # the sample family has no portraits, and a story's photo can go missing
     profile = page(daniel.get("/relatives/ruth"))
     assert "portrait-initials" in profile and "images/ruth.jpg" not in profile
+    with psycopg.connect(TEST_DATABASE_URL) as conn:
+        conn.execute("UPDATE stories SET photo = 'uploads/gone.jpg' WHERE id = 'ruths-first-winter'")
     story = page(daniel.get("/stories/ruths-first-winter"))
-    assert "The photo for this story is missing" in story and "train-ticket.jpg" not in story
+    assert "The photo for this story is missing" in story and "gone.jpg" not in story
+
+
+def test_the_sample_pictures_are_included(daniel):
+    story = page(daniel.get("/stories/ruths-first-winter"))
+    assert "images/train-ticket.jpg" in story
+    assert "images/archive/sullivan-wedding.jpg" in page(daniel.get("/archive"))
 
 
 def test_the_welcome_page_has_its_picture(client):

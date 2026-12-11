@@ -287,3 +287,9 @@ The map uses OpenStreetMap's free tile and search servers, which are fine for a 
 ## Credits
 
 The welcome page photo is by [Ruedi von Erlach](https://unsplash.com/@hnoefclbri) on [Unsplash](https://unsplash.com/photos/ScfxEze8EZA), used under the [Unsplash License](https://unsplash.com/license).
+
+The sample family's pictures:
+
+- The lake cabin is by [Akshat Sharma](https://unsplash.com/@asphotographypics) on [Unsplash](https://unsplash.com/photos/LKoIimppFnc), used under the [Unsplash License](https://unsplash.com/license).
+- The church for the Sullivan wedding is by [Mohan Nannapaneni](https://www.pexels.com/@mnannapaneni/) on [Pexels](https://www.pexels.com/photo/17567023/), used under the [Pexels License](https://www.pexels.com/license/).
+- The train ticket, letter, birth record, recipe card, city directory and passenger list were made for this project. The people and records in them are fictional.

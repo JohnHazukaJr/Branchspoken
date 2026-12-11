@@ -33,8 +33,6 @@
   --night-line: #3d3632;
   --night-muted: #a89d93;
 
-  --hatch: repeating-linear-gradient(135deg, #e6dccb 0 2px, #efe7da 2px 11px);
-  --hatch-fill: #e9dfcf;
 
   --serif: "Fraunces", Georgia, "Times New Roman", serif;
   --sans: "Inter", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -393,14 +391,14 @@ form div:has(> input[type="checkbox"]) label {
 }
 
 
-/* ---------- Photos (hatched placeholder until real images exist) ---------- */
+/* ---------- Photos (a soft paper tone until there's a picture) ---------- */
 
 figure {
   position: relative;
   margin: 0 0 1.5rem;
   overflow: hidden;
   border-radius: 1.5rem;
-  background: var(--hatch);
+  background: linear-gradient(150deg, #efe5d4, var(--tan));
   aspect-ratio: 4 / 3;
 }
 
@@ -418,7 +416,7 @@ figure img::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--hatch);
+  background: linear-gradient(150deg, #efe5d4, var(--tan));
 }
 
 figcaption {
@@ -589,7 +587,8 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
    Sign in, sign up, join
    ========================================================== */
 
-.page-auth > header {
+.page-auth > header,
+.page-account > header {
   padding-top: 1rem;
   margin-bottom: 1.75rem;
 }
@@ -939,19 +938,17 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
    ========================================================== */
 
 .page-relative > header {
-  position: absolute;
-  top: 1rem;
-  left: 0;
-  right: 0;
-  z-index: 2;
   display: flex;
   justify-content: space-between;
+  padding-top: 1rem;
+  margin-bottom: 1rem;
 }
 
 .portrait {
-  margin: 0 calc(var(--gutter) * -1) 1.5rem;
-  border-radius: 0 0 2rem 2rem;
+  margin: 0 0 1.5rem;
+  border-radius: 2rem;
   aspect-ratio: 1 / 1;
+  background: radial-gradient(circle at 50% 38%, #f7e6d8, var(--peach) 70%);
 }
 
 .page-relative main > section {
@@ -2066,14 +2063,20 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   border-bottom: 1px solid var(--line);
 }
 
-/* photo circle */
+/* their initials in a circle */
 .member-list li::before {
-  content: "";
+  content: attr(data-initials);
+  display: grid;
   flex: none;
+  place-items: center;
   width: 2.75rem;
   height: 2.75rem;
+  border: 2px solid var(--paper);
   border-radius: 50%;
-  background: var(--hatch);
+  background: var(--peach);
+  box-shadow: 0 0 0 1px var(--line);
+  font: 500 0.95rem var(--serif);
+  color: var(--terracotta-dark);
 }
 
 .member-list div {
@@ -2770,6 +2773,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 
   /* forms and reading stay a comfortable width */
   .page-auth,
+  .page-account,
   .page-welcome,
   .page-record,
   .page-write {
@@ -2812,10 +2816,6 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     aspect-ratio: 16 / 10;
   }
 
-  .page-relative > header {
-    top: 2rem;
-    padding: 0 calc(var(--gutter) + 1rem);
-  }
 }
 
 
@@ -2836,19 +2836,11 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     top: 0;
     right: auto;
     width: var(--sidebar);
-    padding: 1.75rem 1rem;
+    /* the brand is in the top bar, so the sidebar starts with its button */
+    padding: 4.5rem 1rem 1.75rem;
     border-top: 0;
     border-right: 1px solid var(--line);
     background: var(--paper);
-  }
-
-  nav[aria-label="Main"]::before {
-    content: "Branch Spoken";
-    display: block;
-    margin: 0 0.75rem 1.75rem;
-    font-family: var(--serif);
-    font-size: 1.3rem;
-    color: var(--ink);
   }
 
   nav[aria-label="Main"] ul {
@@ -2952,13 +2944,20 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   .page-welcome main {
     display: grid;
     grid-template-columns: 1fr 1fr;
+    /* the spare height goes above and below the words, keeping them together */
+    grid-template-rows: 1fr auto auto 1fr;
     column-gap: 4rem;
-    align-items: center;
     align-content: center;
   }
 
+  .page-welcome main > section {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
   .page-welcome .hero {
-    grid-row: 1 / span 2;
+    grid-row: 1 / -1;
+    align-self: center;
     margin: 0;
     aspect-ratio: 4 / 5;
     max-height: calc(100vh - 6rem);
@@ -2967,6 +2966,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 
   .page-welcome .fine-print {
     grid-column: 2;
+    grid-row: 3;
     margin-top: 0;
     text-align: left;
   }
@@ -3097,14 +3097,15 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     --column: 30rem;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
+    /* the brand bar, the back link, then the form */
+    grid-template-rows: auto auto 1fr;
     min-height: 100vh;
   }
 
   .page-auth::before {
     content: "Every family is a story\A still being told.";
     grid-column: 1;
-    grid-row: 1 / span 2;
+    grid-row: 1 / -1;
     position: sticky;
     top: 0;
     display: flex;
@@ -3116,13 +3117,15 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     font-size: 2.6rem;
     line-height: 1.15;
     color: var(--cream);
+    text-shadow: 0 1px 12px rgb(0 0 0 / 0.25);
+    /* the welcome page's tree, darkened at the foot so the words read */
     background:
-      repeating-linear-gradient(135deg, rgb(255 255 255 / 0.06) 0 2px, transparent 2px 14px),
-      radial-gradient(circle at 25% 20%, rgb(255 255 255 / 0.18), transparent 45%),
-      linear-gradient(160deg, var(--terracotta) 0%, #8a5a3c 45%, var(--green-dark) 100%);
+      linear-gradient(to top, rgb(28 25 23 / 0.62), rgb(28 25 23 / 0.1) 45%, transparent 70%),
+      url("../images/welcome.jpg") center 40% / cover no-repeat,
+      var(--green-dark);
   }
 
-  .page-auth > header,
+  .page-auth > *,
   .page-auth main {
     grid-column: 2;
   }
@@ -3623,7 +3626,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   width: 100%;
 }
 
-/* no photo of them yet: their initials on the hatched paper */
+/* no photo of them yet: their initials on a warm tint */
 .portrait-initials {
   position: absolute;
   inset: 0;
@@ -3631,7 +3634,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   place-items: center;
   font-family: var(--serif);
   font-size: clamp(4rem, 22vw, 8rem);
-  color: rgb(122 111 102 / 0.55);
+  color: rgb(150 80 46 / 0.55);
   letter-spacing: 0.04em;
 }
 

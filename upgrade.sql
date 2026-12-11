@@ -101,3 +101,16 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS invite_token TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS members_invite_token_key ON members (invite_token);
 UPDATE members SET invite_token = replace(gen_random_uuid()::text, '-', '')
 WHERE role = 'pending' AND invite_token IS NULL;
+
+
+-- ---------- Sample family: match the pictures now included ----------
+-- Only touches rows that still hold the original sample values.
+
+UPDATE stories SET audio = NULL, audio_length = NULL
+WHERE id = 'ruths-first-winter' AND audio = 'audio/ruths-first-winter.mp3';
+UPDATE records SET alt = 'St. Brigid''s Church on Henry and Margaret''s wedding day'
+WHERE id = 'sullivan-wedding' AND alt = 'Henry and Margaret on the church steps on their wedding day';
+UPDATE records SET alt = 'The lake cabin and its dock on the water'
+WHERE id = 'lake-cabin' AND alt = 'The Miller family on the dock at the lake cabin';
+UPDATE records SET people_label = 'The Millers'
+WHERE id = 'lake-cabin' AND people_label = '3 people tagged';

@@ -1,6 +1,8 @@
 """Listening to someone's life, missing recordings, and other versions of a story."""
 
-from conftest import page
+import psycopg
+
+from conftest import TEST_DATABASE_URL, page
 
 
 def test_listening_to_someones_life(daniel):
@@ -21,7 +23,8 @@ def test_listening_is_private(stranger):
 
 
 def test_a_missing_recording_is_explained(daniel):
-    # the sample recording's file isn't in the repo
+    with psycopg.connect(TEST_DATABASE_URL) as conn:
+        conn.execute("UPDATE stories SET audio = 'uploads/gone.webm' WHERE id = 'ruths-first-winter'")
     html = page(daniel.get("/stories/ruths-first-winter"))
     assert "recording for this story is missing" in html
     assert "<audio" not in html and "js/story.js" not in html

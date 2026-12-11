@@ -46,7 +46,7 @@
         {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
         <div>
           <label for="invite-name">Their name</label>
-          <input type="text" id="invite-name" name="name" placeholder="Margaret Sullivan" value="{{ form.name }}" autocomplete="off" required>
+          <input type="text" id="invite-name" name="name" placeholder="Their full name" value="{{ form.name }}" autocomplete="off" required>
         </div>
 
         <div>
@@ -114,7 +114,7 @@
 
       <ul class="member-list">
         {% for m in members %}
-          <li{% if m.role == "pending" %} class="pending"{% endif %}>
+          <li{% if m.role == "pending" %} class="pending"{% endif %} data-initials="{{ m.person.first[:1] }}{{ m.person.last[:1] }}">
             <div>
               <h3><a href="{{ url_for('relative', person_id=m.person.id) }}">{{ m.person.name }}</a></h3>
               <p>{{ m.relation }} &middot; {{ m.detail }}</p>
