@@ -1,6 +1,7 @@
 // Family page (family.html)
 // "Copy link" and "Copy message" copy the field named in their data-copy,
-// and a Keeper's role picker saves as soon as a new role is picked.
+// and a Keeper's role picker saves as soon as a new role is picked with a mouse
+// or finger. With a keyboard, arrowing through the roles doesn't save: Save does.
 
 document.querySelectorAll('[data-copy]').forEach((button) => {
   const field = document.getElementById(button.dataset.copy);
@@ -25,8 +26,19 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
   });
 });
 
-// the Save button is only needed without this script
 document.querySelectorAll('.change-role').forEach((form) => {
-  form.querySelector('button').hidden = true;
-  form.querySelector('select').addEventListener('change', () => form.submit());
+  const select = form.querySelector('select');
+  const save = form.querySelector('button');
+  let usingKeys = false;
+
+  save.hidden = true;
+  select.addEventListener('keydown', () => { usingKeys = true; });
+  select.addEventListener('pointerdown', () => { usingKeys = false; });
+  select.addEventListener('change', () => {
+    if (usingKeys) {
+      save.hidden = false;
+    } else {
+      form.submit();
+    }
+  });
 });

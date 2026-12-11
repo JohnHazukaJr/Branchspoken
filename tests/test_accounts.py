@@ -1,6 +1,6 @@
 """Signing up, signing in and joining a family tree."""
 
-from conftest import eyebrow, form_error, page, sign_in
+from conftest import eyebrow, form_error, page, sent_invite, sign_in
 
 
 def test_signed_out_visitors_are_sent_to_sign_in(client):
@@ -54,14 +54,31 @@ def test_sign_up_problems(client):
     assert "already an account" in form_error(taken)
 
 
-def test_joining_takes_over_a_pending_invite(client, thomas):
-    client.post("/join", data={"code": "MILLER-K7QF-29XD", "first_name": "Claire", "last_name": "Miller",
-                               "email": "claire@example.com", "password": "long-enough-1"})
+def test_joining_takes_over_a_pending_invite(client, daniel, thomas):
+    _, token, link = sent_invite(daniel.get("/family?invited=claire"))
+    # the link fills in the name the family used
+    assert 'value="Claire"' in page(client.get(link))
+    client.post("/join", data={"code": "MILLER-K7QF-29XD", "invite": token, "first_name": "Claire",
+                               "last_name": "Miller", "email": "claire@example.com", "password": "long-enough-1"})
     # Claire was already on the tree as Daniel's sister, now she's signed in as her
     assert eyebrow(client, "daniel") == "Your brother"
     members = page(thomas.get("/family"))
     assert "Claire Miller" in members
     assert "Pending" not in members.split("Claire Miller")[1].split("</li>")[0]
+
+
+def test_the_tree_code_and_a_name_cant_take_someones_invite(client, thomas):
+    # anyone with the family-wide code who types Claire's name joins as someone new
+    client.post("/join", data={"code": "MILLER-K7QF-29XD", "first_name": "Claire", "last_name": "Miller",
+                               "email": "notclaire@example.com", "password": "long-enough-1"})
+    assert eyebrow(client, "daniel") == "Your relative"
+    claire = page(thomas.get("/family")).split("Claire Miller")[1].split("</li>")[0]
+    assert "Pending" in claire or "invited" in claire
+
+
+def test_a_made_up_invite_link_saves_no_spot(client):
+    html = page(client.get("/join?code=MILLER-K7QF-29XD&invite=guess"))
+    assert "saved a spot" not in html
 
 
 def test_joining_with_a_wrong_code(client):

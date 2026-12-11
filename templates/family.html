@@ -13,7 +13,8 @@
 
     <header class="page-head">
       <p class="eyebrow">{{ family_name }}</p>
-      <h1>{{ members|length }} people tending this tree</h1>
+      {% set tending = members|rejectattr("role", "equalto", "pending")|list %}
+      <h1>{{ tending|count("person", "people") }} tending this tree</h1>
     </header>
 
     {% if sent %}
@@ -25,12 +26,12 @@
         {% else %}
           <h2 id="ready-heading">Now send it to {{ sent.first_name }}.</h2>
         {% endif %}
-        <p>{{ sent.first_name }} is in the tree as pending. When they join with this link and the name
-          <strong>{{ sent.first_name }} {{ sent.last_name }}</strong>, their account takes their place.</p>
+        <p>{{ sent.first_name }} is in the tree as pending. The link in this message is just for
+          them: when {{ sent.first_name }} joins with it, their account takes their place.</p>
         <label for="invite-message">Your message</label>
         <textarea id="invite-message" rows="5" readonly>{{ sent.message }}</textarea>
         <div class="ready-actions">
-          <a class="button" href="{{ sent.send_link }}">{{ sent.send_label }}</a>
+          {% if sent.send_link %}<a class="button" href="{{ sent.send_link }}">{{ sent.send_label }}</a>{% endif %}
           <button class="button button-outline" type="button" data-copy="invite-message">Copy message</button>
         </div>
       </section>
@@ -146,13 +147,13 @@
       <h2 class="eyebrow" id="roles-heading">What the roles mean</h2>
       <dl class="role-guide">
         <dt><span class="role role-keeper">Keeper</span></dt>
-        <dd>Started the tree. Can invite people and change anyone's role.</dd>
+        <dd>Started the tree. Changes anyone's role, renames the tree and sets its interview questions.</dd>
 
         <dt><span class="role role-editor">Editor</span></dt>
-        <dd>Adds relatives and fixes names, dates and places on their branch.</dd>
+        <dd>Adds relatives, fixes names and dates, and looks after the timeline, map and shoebox.</dd>
 
         <dt><span class="role role-storyteller">Storyteller</span></dt>
-        <dd>Adds and tells stories, and tags who they're about.</dd>
+        <dd>Adds and tells stories, and tags who they're about. Everyone can invite relatives.</dd>
       </dl>
     </section>
 

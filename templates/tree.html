@@ -17,7 +17,7 @@
       {%- endfor -%}
     </span>
     <span class="years">{{ n.years }}</span>
-    {% if n.story_count %}<span class="count">{{ n.story_count }} {{ "story" if n.story_count == 1 else "stories" }}</span>{% endif %}
+    {% if n.story_count %}<span class="count">{{ n.story_count|count("story", "stories") }}</span>{% endif %}
   </{{ tag }}>
 {% endmacro %}
 
@@ -43,9 +43,10 @@
           <option value="{{ family_id }}"{% if family_id == tree.id %} selected{% endif %}>{{ f.name }}</option>
         {% endfor %}
       </select>
+      <button class="button button-outline button-small" type="submit">Show</button>
     </form>
 
-    <h1>{{ tree.people_count }} {{ "person" if tree.people_count == 1 else "people" }} &middot; {{ tree.story_count }} {{ "story" if tree.story_count == 1 else "stories" }}</h1>
+    <h1>{{ tree.people_count|count("person", "people") }} &middot; {{ tree.story_count|count("story", "stories") }}</h1>
 
     <a class="add" href="{{ url_for('add_memory') }}" aria-label="Add a memory">+</a>
   </header>

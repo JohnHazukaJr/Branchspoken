@@ -43,6 +43,13 @@ function curve(from, to, steps = 32) {
   return points;
 }
 
+// Leaflet reads a string as HTML, so names typed by the family go in as text
+function textNode(text) {
+  const span = document.createElement('span');
+  span.textContent = text;
+  return span;
+}
+
 function link(text, href) {
   const a = document.createElement('a');
   a.href = href;
@@ -65,7 +72,7 @@ if (familyMap && window.L) {
       weight: 3,
       dashArray: '6 6',
     }).addTo(map);
-    line.bindTooltip(`${j.year}: ${j.text}`, { sticky: true });
+    line.bindTooltip(textNode(`${j.year}: ${j.text}`), { sticky: true });
   });
 
   data.pins.forEach((p) => {
@@ -75,7 +82,7 @@ if (familyMap && window.L) {
       weight: 3,
       fillOpacity: 1,
     }).addTo(map);
-    pin.bindTooltip(p.short, { permanent: true, direction: 'top', offset: [0, -8], className: 'map-label' });
+    pin.bindTooltip(textNode(p.short), { permanent: true, direction: 'top', offset: [0, -8], className: 'map-label' });
 
     const popup = document.createElement('div');
     const name = document.createElement('strong');
@@ -84,7 +91,7 @@ if (familyMap && window.L) {
     if (p.url) {
       popup.append(link(`${p.stories} ${p.stories === 1 ? 'story' : 'stories'}`, p.url));
     } else {
-      popup.append(link('See it in the list', `#${p.id}`));
+      popup.append(link('See it in the list', `#place-${p.id}`));
     }
     pin.bindPopup(popup);
     bounds.push([p.lat, p.lng]);

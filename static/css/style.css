@@ -8,13 +8,20 @@
   --paper: #fbf8f2;
   --ink: #2b2622;
   --ink-soft: #433b35;
-  --muted: #7a6f66;
+  /* text colors are dark enough to read on cream (WCAG AA, 4.5:1 or more) */
+  --muted: #6b6058;
+  --placeholder: #776b62;
   --line: #e2d8c8;
 
-  --terracotta: #b8673f;
+  --terracotta: #a3562f;
   --terracotta-dark: #96502e;
-  --blue: #4f7398;
-  --green: #5e8b5b;
+  --blue: #466a8f;
+  --green: #4a7547;
+
+  --green-dark: #3f5f3d;
+  --red: #a8392a;
+  --red-dark: #8a2d21;
+  --red-text: #7a2a1b;
 
   --peach: #f3d8c4;
   --tan: #e8d8bf;
@@ -305,13 +312,14 @@ select {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: none;
   border-color: var(--terracotta);
-  box-shadow: 0 0 0 3px rgb(184 103 63 / 0.2);
+  outline: 2px solid var(--terracotta);
+  outline-offset: 1px;
 }
 
 ::placeholder {
-  color: #a99d92;
+  color: var(--placeholder);
+  opacity: 1;
 }
 
 input[type="checkbox"] {
@@ -482,12 +490,12 @@ nav[aria-label="Main"] a:hover {
   color: var(--ink);
 }
 
-nav[aria-label="Main"] a[aria-current="page"] {
+nav[aria-label="Main"] a[aria-current] {
   font-weight: 600;
   color: var(--ink);
 }
 
-nav[aria-label="Main"] a[aria-current="page"]::after {
+nav[aria-label="Main"] a[aria-current]::after {
   content: "";
   display: block;
   width: 4px;
@@ -509,7 +517,7 @@ nav[aria-label="Main"] li:nth-child(3) a {
   border: 4px solid var(--cream);
   border-radius: 50%;
   background: var(--terracotta);
-  box-shadow: 0 6px 16px rgb(184 103 63 / 0.35);
+  box-shadow: 0 6px 16px rgb(163 86 47 / 0.35);
   font-size: 0;
 }
 
@@ -601,6 +609,12 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   grid-column: 1;
 }
 
+.app-header form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .app-header h1 {
   margin: 0;
   font-size: 1.75rem;
@@ -618,10 +632,6 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   text-transform: uppercase;
   color: var(--terracotta);
   cursor: pointer;
-}
-
-.app-header select:focus {
-  box-shadow: none;
 }
 
 .app-header .add {
@@ -798,7 +808,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     1.8rem 0 0 0 var(--branch);
 }
 
-/* Thomas is a Miller, Anne is a Sullivan */
+/* where two family lines meet: one partner from each */
 .meet::before {
   border-color: var(--blue);
   box-shadow:
@@ -1405,7 +1415,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .page-record ::placeholder {
-  color: #776c63;
+  color: var(--muted);
 }
 
 .page-record input[type="file"] {
@@ -1712,7 +1722,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .timeline li:target .event {
-  box-shadow: 0 0 0 4px rgb(184 103 63 / 0.25);
+  box-shadow: 0 0 0 4px rgb(163 86 47 / 0.25);
 }
 
 /* floating shortcut above the tab bar */
@@ -2008,7 +2018,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 .invite {
   padding: 1.5rem 1.25rem;
   border-radius: 1.5rem;
-  background: #3f5f3d;
+  background: var(--green-dark);
   color: var(--cream);
 }
 
@@ -2146,7 +2156,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   color: var(--muted);
 }
 
-.role-keeper { background: var(--mint); color: #3f5f3d; }
+.role-keeper { background: var(--mint); color: var(--green-dark); }
 .role-editor { background: #e7e2da; color: var(--ink-soft); }
 .role-storyteller { background: var(--peach); color: var(--terracotta-dark); }
 
@@ -2489,11 +2499,11 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 .form-error {
   margin-bottom: 1.25rem;
   padding: 0.75rem 1rem;
-  border-left: 3px solid #c0432b;
+  border-left: 3px solid var(--red);
   border-radius: 0.5rem;
   background: #f7e1da;
   font-size: 0.92rem;
-  color: #7a2a1b;
+  color: var(--red-text);
 }
 
 .sign-out {
@@ -2545,7 +2555,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .invite-ready .eyebrow {
-  color: #3f5f3d;
+  color: var(--green-dark);
 }
 
 .invite-ready textarea {
@@ -2576,8 +2586,8 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .cancel-invite button:hover {
-  border-color: #c0432b;
-  color: #c0432b;
+  border-color: var(--red);
+  color: var(--red);
 }
 
 .member-list .cancel-invite {
@@ -2909,11 +2919,11 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   }
 
   nav[aria-label="Main"] a:hover,
-  nav[aria-label="Main"] a[aria-current="page"] {
+  nav[aria-label="Main"] a[aria-current] {
     background: var(--cream);
   }
 
-  nav[aria-label="Main"] a[aria-current="page"]::after {
+  nav[aria-label="Main"] a[aria-current]::after {
     display: none;
   }
 
@@ -3149,12 +3159,9 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   .sign-out {
     margin-top: 0;
   }
-}
 
+  /* ---------- page layouts ---------- */
 
-/* ---------- Computers: page layouts ---------- */
-
-@media (min-width: 1024px) {
   .page-stories { --column: 72rem; }
   .page-timeline { --column: 60rem; }
 
@@ -3185,7 +3192,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
     background:
       repeating-linear-gradient(135deg, rgb(255 255 255 / 0.06) 0 2px, transparent 2px 14px),
       radial-gradient(circle at 25% 20%, rgb(255 255 255 / 0.18), transparent 45%),
-      linear-gradient(160deg, var(--terracotta) 0%, #8a5a3c 45%, #3f5f3d 100%);
+      linear-gradient(160deg, var(--terracotta) 0%, #8a5a3c 45%, var(--green-dark) 100%);
   }
 
   .page-auth > header,
@@ -3521,7 +3528,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   padding: 0.75rem 1rem;
   border-radius: 0.8rem;
   background: var(--mint);
-  color: #3f5f3d;
+  color: var(--green-dark);
 }
 
 .account-trees {
@@ -3540,7 +3547,7 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .danger-zone h2 {
-  color: #a8392a;
+  color: var(--red);
 }
 
 
@@ -3568,13 +3575,13 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 }
 
 .button-danger {
-  border-color: #a8392a;
-  background: #a8392a;
+  border-color: var(--red);
+  background: var(--red);
   color: #fff;
 }
 
 .button-danger:hover {
-  background: #8a2d21;
+  background: var(--red-dark);
 }
 
 .page-story .header-actions {

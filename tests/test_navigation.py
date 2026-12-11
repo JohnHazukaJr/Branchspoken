@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import zipfile
 
 import psycopg
@@ -72,3 +73,30 @@ def test_the_download_only_has_your_own_trees(app, stranger):
 
 def test_signed_out_visitors_cant_download(client):
     assert client.get("/family/download").status_code == 302
+
+
+def test_counts_say_one_story_not_one_stories(stranger):
+    html = page(stranger.get("/stories"))
+    assert "0 stories, 0 storytellers" in html
+    assert "1 person tending this tree" in page(stranger.get("/family"))
+
+
+def test_the_tab_for_a_section_stays_lit_inside_it(daniel):
+    assert re.search(r'href="/tree" aria-current="page"', page(daniel.get("/tree")))
+    assert re.search(r'href="/tree" aria-current="true"', page(daniel.get("/relatives/ruth")))
+    assert re.search(r'href="/stories" aria-current="true"', page(daniel.get("/archive")))
+
+
+def test_the_join_page_shows_how_big_the_tree_is(client):
+    html = page(client.get("/join?code=MILLER-K7QF-29XD"))
+    assert re.search(r"\d+ people &middot; [1-9]\d* stor", html)
+
+
+def test_latest_stories_come_from_different_branches(daniel):
+    import family as fam
+    from app import app
+    with app.test_request_context():
+        fam.refresh("daniel")
+        tree = fam.family_tree("miller")
+        assert len(tree["latest"]) == 3
+        assert len({s["id"] for s in tree["latest"]}) == 3

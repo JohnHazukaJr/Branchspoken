@@ -27,6 +27,9 @@ def test_keepers_add_change_and_remove_moments(thomas):
     assert '<time datetime="1980">1980</time>' in timeline
     assert re.search(r'href="/stories/lawn-mower">The farm is sold', timeline)
 
+    # removing asks first
+    assert "Remove The farm is sold from the timeline?" in page(thomas.get(f"/timeline/events/{event_id}/delete"))
+    assert "The farm is sold" in page(thomas.get("/timeline"))
     thomas.post(f"/timeline/events/{event_id}/delete")
     assert "The farm is sold" not in page(thomas.get("/timeline"))
 
@@ -54,7 +57,7 @@ def test_a_new_family_adds_its_own_moments(stranger):
 def test_pinning_a_place_and_drawing_a_journey(thomas):
     response = thomas.post("/map/places/add", data={"name": "Galway, Ireland", "lat": "53.2707",
                                                    "lng": "-9.0568", "years": "1850s"})
-    assert response.headers["Location"] == "/map#galway-ireland"
+    assert response.headers["Location"] == "/map#place-galway-ireland"
     thomas.post("/map/journeys/add", data={"from": "galway-ireland", "to": "boston", "year": "1880",
                                            "text": "The Keanes cross to Boston"})
 
@@ -64,6 +67,12 @@ def test_pinning_a_place_and_drawing_a_journey(thomas):
     assert "The Keanes cross to Boston" in html
     # Galway to Boston is about 2,880 miles over the sea
     assert re.search(r"Galway to Boston, about 2,8\d\d miles", html)
+
+    # removing it asks first
+    journey_id = max(int(i) for i in re.findall(r"/map/journeys/(\d+)/edit", html))   # the newest one
+    assert "Remove this journey from the map?" in page(thomas.get(f"/map/journeys/{journey_id}/delete"))
+    thomas.post(f"/map/journeys/{journey_id}/delete")
+    assert "The Keanes cross to Boston" not in page(thomas.get("/map"))
 
 
 def test_miles_are_worked_out_from_the_pins(thomas):

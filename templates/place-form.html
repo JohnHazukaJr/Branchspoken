@@ -14,7 +14,7 @@
 {% block content %}
 
   <header>
-    <a class="back" href="{{ url_for('family_map') }}{% if place %}#{{ place.id }}{% endif %}">Back</a>
+    <a class="back" href="{{ url_for('family_map') }}{% if place %}#place-{{ place.id }}{% endif %}">Back</a>
   </header>
 
   <main>

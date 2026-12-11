@@ -72,6 +72,8 @@ CREATE TABLE members (
     invited_at           TIMESTAMPTZ,
     invited_contact      TEXT,              -- email or phone, only shown to whoever sent the invite
     invited_relationship TEXT,
+    -- in the invite link, so only the person it was sent to can take this spot
+    invite_token         TEXT UNIQUE,
     PRIMARY KEY (family_id, person_id)
 );
 

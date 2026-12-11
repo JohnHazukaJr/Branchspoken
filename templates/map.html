@@ -40,7 +40,7 @@
 
       <ul class="place-list">
         {% for p in places %}
-          <li class="place-{{ 'home' if p.side|side_class == 'both' else p.side|side_class }}" id="{{ p.id }}">
+          <li class="place-{{ 'home' if p.side|side_class == 'both' else p.side|side_class }}" id="place-{{ p.id }}">
             <div>
               <h2>{{ p.name }}</h2>
               <p>{{ [p.families, p.years]|select|join(" · ") or "Added from a story" }}</p>
@@ -54,7 +54,7 @@
               {% endif %}
             </div>
             {% if p.story_count %}
-              <a href="{{ url_for('stories', place=p.id) }}">{{ p.story_count }} {{ "story" if p.story_count == 1 else "stories" }}</a>
+              <a href="{{ url_for('stories', place=p.id) }}">{{ p.story_count|count("story", "stories") }}</a>
             {% else %}
               <span class="meta">No stories yet</span>
             {% endif %}

@@ -1,8 +1,8 @@
 import os
 import re
-import threading
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import (Flask, abort, g, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
@@ -85,6 +85,8 @@ def security_headers(response):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "same-origin"
     response.headers["Permissions-Policy"] = "microphone=(self), camera=(), geolocation=()"
+    if request.is_secure:
+        response.headers["Strict-Transport-Security"] = "max-age=31536000"
     if g.get("viewer"):
         # family pages shouldn't be kept in shared caches
         response.headers["Cache-Control"] = "private, no-store"
@@ -148,23 +150,20 @@ def sign_in(user_id, person_id, family_id, remember=False):
 
 def safe_next(target):
     """Only send people back to a page on this site after signing in."""
-    if target and target.startswith("/") and not target.startswith("//"):
-        return target
+    if target:
+        # browsers read a backslash as a slash, so /\\evil.example would leave the site
+        cleaned = target.replace("\\", "/")
+        parts = urlsplit(cleaned)
+        if (cleaned.startswith("/") and not cleaned.startswith("//") and not parts.scheme and not parts.netloc
+                and not any(ord(c) < 32 for c in cleaned)):
+            return cleaned
     return url_for("tree")
-
-
-# family.py keeps the family being shown in module variables, so one request at a time
-# uses them. gunicorn.conf.py runs one thread per worker anyway; this makes sure of it.
-_FAMILY_LOCK = threading.Lock()
 
 
 @app.before_request
 def load_viewer():
     if request.endpoint == "static":
         return None
-
-    _FAMILY_LOCK.acquire()
-    g.holds_family_lock = True
 
     # signed out if the account was deleted, or its password changed on another device
     if "user_id" in session:
@@ -176,7 +175,7 @@ def load_viewer():
     fam.refresh(session.get("person_id"))
 
     # the database was reset or the person was removed
-    if session.get("person_id") and session["person_id"] not in fam.PEOPLE:
+    if session.get("person_id") and session["person_id"] not in fam.state().people:
         session.clear()
         fam.refresh(None)
 
@@ -186,12 +185,6 @@ def load_viewer():
     if g.viewer is None and request.endpoint not in PUBLIC_PAGES:
         return redirect(url_for("login", next=request.full_path.rstrip("?")))
     return None
-
-
-@app.teardown_request
-def release_family_lock(error=None):
-    if g.pop("holds_family_lock", False):
-        _FAMILY_LOCK.release()
 
 
 def current_family():
@@ -209,13 +202,40 @@ def can_tend_here():
     return bool(family_id) and fam.can_tend(family_id)
 
 
+def story_people(family_id):
+    """Who a story shared in this tree can be about: the tree's own people, never another tree's."""
+    ids = fam.tree_and_members(family_id) if family_id else set()
+    people = [fam.get_person(pid) for pid in ids if fam.can_see(pid)]
+    return sorted(people, key=lambda p: (p["born"] is None, p["born"] or 0, p["id"]))
+
+
+def chosen_people(values, family_id):
+    """The people ticked on a story form, keeping only those in the story's tree."""
+    allowed = fam.tree_and_members(family_id) if family_id else set()
+    return [pid for pid in dict.fromkeys(values.getlist("about")) if pid in allowed and fam.can_see(pid)]
+
+
+def new_story_family(values, reply_to=None):
+    """The tree a new story goes in: the one the story it answers is in,
+    otherwise where the people it's about are drawn."""
+    if reply_to:
+        return fam.state().stories[reply_to]["family"]
+    return story_family([pid for pid in values.getlist("about") if fam.can_see(pid)])
+
+
+def record_in(record_id, family_id):
+    """A shoebox record, as long as it's in the story's tree."""
+    if record_id and fam.can_see_record(record_id) and fam.state().records[record_id]["family"] == family_id:
+        return record_id
+    return None
+
+
 def story_family(subjects):
     """The tree a new story is shared in: the one being looked at, unless nobody
     it's about is drawn there, then the viewer's first tree where they are."""
     here = current_family()
     for family_id in [here] + [f for f in g.families if f != here]:
-        if family_id and set(subjects) & (fam.tree_people(family_id) |
-                                          {m["person"] for m in fam.MEMBERS if m["family"] == family_id}):
+        if family_id and set(subjects) & fam.tree_and_members(family_id):
             return family_id
     return here
 
@@ -223,6 +243,13 @@ def story_family(subjects):
 app.jinja_env.globals["this_year"] = lambda: date.today().year
 app.jinja_env.globals["can_tend_here"] = can_tend_here
 app.jinja_env.filters["side_class"] = fam.side_class
+
+
+@app.template_filter("count")
+def count_of(n, word, plural=None):
+    """'1 story', '3 stories', '1 person', '4 people'."""
+    n = n if isinstance(n, int) else len(n)
+    return f"{n} {word if n == 1 else plural or word + 's'}"
 
 
 @app.template_filter("media_url")
@@ -247,7 +274,7 @@ def media_exists(path):
 def record_links(text):
     """Turn [words](record-id) in a transcript into a highlighted link to the record."""
     def link(match):
-        return f'<a href="/records/{match.group(2)}"><mark>{match.group(1)}</mark></a>'
+        return f'<a href="{url_for("record", record_id=match.group(2))}"><mark>{match.group(1)}</mark></a>'
     return Markup(re.sub(r"\[([^\]]+)\]\(([\w-]+)\)", link, str(escape(text))))
 
 
@@ -268,7 +295,7 @@ def login():
 
     error = None
     if request.method == "POST":
-        user = accounts.check_login(request.form["email"], request.form["password"])
+        user = accounts.check_login(request.form.get("email", ""), request.form.get("password", ""))
         if user:
             families = accounts.families_of(user["person_id"])
             sign_in(user["id"], user["person_id"], families[0] if families else None,
@@ -332,11 +359,11 @@ def signup():
     error = None
     if request.method == "POST":
         form = request.form
-        born = int(form["birth_year"]) if form.get("birth_year", "").isdigit() else None
+        born = int(form["birth_year"]) if form.get("birth_year", "").strip().isdigit() else None
         try:
             user_id, person_id, family_id = accounts.sign_up(
-                form["first_name"], form["last_name"], born,
-                form["email"], form["password"], form["tree_name"], sex=form.get("sex"))
+                form.get("first_name", ""), form.get("last_name", ""), born,
+                form.get("email", ""), form.get("password", ""), form.get("tree_name", ""), sex=form.get("sex"))
         except accounts.AccountError as problem:
             error = str(problem)
         else:
@@ -351,11 +378,13 @@ def signup():
 def join():
     error = None
     code = request.values.get("code", "").strip()
+    # from a personal invite link: the spot saved for whoever it was sent to
+    token = request.values.get("invite", "").strip()[:64]
 
     if request.method == "POST" and g.viewer:
         # already has an account: join this tree too
         try:
-            family_id = accounts.join_with_account(g.viewer["id"], code)
+            family_id = accounts.join_with_account(g.viewer["id"], code, invite_token=token)
         except accounts.AccountError as problem:
             error = str(problem)
         else:
@@ -365,23 +394,28 @@ def join():
         form = request.form
         try:
             user_id, person_id, family_id = accounts.join(
-                code, form["first_name"], form["last_name"], form["email"], form["password"],
-                sex=form.get("sex"))
+                code, form.get("first_name", ""), form.get("last_name", ""), form.get("email", ""),
+                form.get("password", ""), sex=form.get("sex"), invite_token=token)
         except accounts.AccountError as problem:
             error = str(problem)
         else:
             sign_in(user_id, person_id, family_id)
             return redirect(url_for("tree"))
 
-    invite = None
+    invite = spot = None
     if code:
         found = accounts.find_family_by_code(code)
         if found:
             invite = fam.invite(found["id"])
+            spot = accounts.find_invite(found["id"], token)
         elif request.method == "GET":
             error = "We couldn't find that invite code. Check it and try again."
 
-    return render_template("join.html", invite=invite, code=code, error=error, form=request.form)
+    # the names the family used, until they type their own
+    form = request.form if request.method == "POST" or not spot else {
+        "first_name": spot["first_name"], "last_name": spot["last_name"]}
+    return render_template("join.html", invite=invite, code=code, error=error, form=form,
+                           spot=spot, token=token if spot else "")
 
 
 @app.route("/logout", methods=["POST"])
@@ -405,10 +439,10 @@ def tree():
     if not family_id:
         abort(404)
     family_tree = fam.family_tree(family_id)
-    families = {fid: fam.FAMILIES[fid] for fid in g.families}
+    families = {fid: fam.state().families[fid] for fid in g.families}
     # members who joined but aren't drawn yet: Keepers and Editors can place them
-    can_place = fam.VIEWER_ROLES.get(family_id) in ("keeper", "editor")
-    invited = {m["person"] for m in fam.MEMBERS if m["family"] == family_id and m["role"] == "pending"}
+    can_place = fam.state().viewer_roles.get(family_id) in ("keeper", "editor")
+    invited = {m["person"] for m in fam.state().members if m["family"] == family_id and m["role"] == "pending"}
     waiting = [p for p in fam.unplaced_members(family_id) if p["id"] not in invited]
     return render_template("tree.html", tree=family_tree, families=families,
                            waiting=waiting if can_place else [],
@@ -446,7 +480,7 @@ def add_relative(person_id):
 
     anchor = fam.get_person(person_id)
     family_id = next(f for f in fam.families_with(person_id)
-                     if fam.VIEWER_ROLES.get(f) in ("keeper", "editor"))
+                     if fam.state().viewer_roles.get(f) in ("keeper", "editor"))
     existing = fam.unplaced_members(family_id, exclude=[person_id])
     values = request.form if request.method == "POST" else request.args
     relation = values.get("as", "parent")
@@ -490,7 +524,7 @@ def edit_relative(person_id):
 
     return render_template("relative-form.html", mode="edit", anchor=None,
                            person=fam.get_person(person_id), error=error, form=request.form,
-                           can_remove=fam.can_add_relatives(person_id) and person_id != fam.VIEWER_ID)
+                           can_remove=fam.can_add_relatives(person_id) and person_id != fam.state().viewer_id)
 
 
 @app.route("/relatives/<person_id>/remove", methods=["GET", "POST"])
@@ -498,7 +532,7 @@ def remove_relative(person_id):
     """GET asks "Remove from the tree?", POST removes them."""
     if not fam.can_see(person_id):
         abort(404)
-    if not fam.can_add_relatives(person_id) or person_id == fam.VIEWER_ID:
+    if not fam.can_add_relatives(person_id) or person_id == fam.state().viewer_id:
         abort(403)
 
     error = None
@@ -552,8 +586,8 @@ def family():
     is_keeper = accounts.role_in(g.viewer["id"], family_id) == "keeper"
 
     return render_template("family.html", members=fam.members(family_id),
-                           invite_code=fam.FAMILIES[family_id]["invite_code"], join_url=join_url,
-                           family_name=fam.FAMILIES[family_id]["name"],
+                           invite_code=fam.state().families[family_id]["invite_code"], join_url=join_url,
+                           family_name=fam.state().families[family_id]["name"],
                            is_keeper=is_keeper, emailed=request.args.get("emailed") == "1",
                            questions=fam.family_questions(family_id) if is_keeper else [],
                            message=request.args.get("saved"),
@@ -626,7 +660,7 @@ def account():
             message = "Your password is changed. Any other devices you were signed in on have been signed out."
         elif action == "leave":
             family_id = request.form.get("family", "")
-            name = fam.FAMILIES.get(family_id, {}).get("name", "that tree")
+            name = fam.state().families.get(family_id, {}).get("name", "that tree")
             accounts.leave_family(me, family_id)
             if session.get("family_id") == family_id:
                 session.pop("family_id")
@@ -634,7 +668,7 @@ def account():
         elif action == "hand_over":
             family_id = request.form.get("family", "")
             accounts.hand_over(family_id, me, request.form.get("to", ""))
-            message = f"{fam.FAMILIES[family_id]['name']} has a new Keeper. You're an Editor there now."
+            message = f"{fam.state().families[family_id]['name']} has a new Keeper. You're an Editor there now."
         elif action == "delete":
             if "confirm" not in request.form:
                 raise accounts.AccountError("Tick the box to confirm you want to delete everything listed.")
@@ -667,9 +701,9 @@ def download_family():
     family_id = current_family()
     if not family_id:
         abort(404)
-    name = fam.FAMILIES[family_id]["name"]
+    name = fam.state().families[family_id]["name"]
     return send_file(export.family_zip(family_id), mimetype="application/zip", as_attachment=True,
-                     download_name=f"{export._slug(name)}-{date.today().isoformat()}.zip")
+                     download_name=f"{export.slug(name)}-{date.today().isoformat()}.zip")
 
 
 @app.route("/family/new-invite-code", methods=["POST"])
@@ -686,8 +720,8 @@ def new_invite_code():
 @app.route("/stories")
 def stories():
     story_list = fam.all_stories()
-    place = fam.PLACES.get(request.args.get("place"))
-    place = place if place and place["family"] in fam.VIEWER_FAMILIES else None
+    place = fam.state().places.get(request.args.get("place"))
+    place = place if place and place["family"] in fam.state().viewer_families else None
     if place:
         story_list = [s for s in story_list if s.get("place") == request.args["place"]]
 
@@ -737,7 +771,7 @@ def edit_story(story_id):
     if request.method == "POST":
         form = request.form.to_dict()
         form["transcript"] = request.form.get("story", "")
-        subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
+        subjects = chosen_people(request.form, current["family"])
         try:
             memories.update_story(story_id, form, request.files, subjects, current["family"])
         except memories.StoryError as problem:
@@ -747,14 +781,15 @@ def edit_story(story_id):
         form_values, about = request.form, subjects
     else:
         # fill the form in with the story as it is now
-        place = fam.PLACES.get(current.get("place"))
+        place = fam.state().places.get(current.get("place"))
         form_values = {"title": current["title"], "story": "\n\n".join(current["body"]),
                        "when": current.get("era") or "", "place": place["name"] if place else ""}
         about = [p["id"] for p in current["subjects"]]
 
-    people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
+    people = story_people(current["family"])
     return render_template("write.html", editing=current, people=people, about=about,
-                           from_record=None, error=error, form=form_values, records=fam.archive_items())
+                           from_record=None, error=error, form=form_values,
+                           records=fam.archive_items(current["family"]))
 
 
 @app.route("/stories/<story_id>/delete", methods=["GET", "POST"])
@@ -781,14 +816,14 @@ def add_memory():
     error = kept_audio = None
 
     if request.method == "POST":
-        # only people from the viewer's own trees, whatever the form says
-        teller = request.form.get("storyteller")
-        teller_id = teller if teller in option_ids else g.viewer["id"]
-        subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
-        record_id = request.form.get("record")
-        record_id = record_id if fam.can_see_record(record_id) else None
+        # only people and records from the tree the story is shared in, whatever the form says
         reply_to = request.form.get("reply")
         reply_to = reply_to if fam.can_see_story(reply_to) else None
+        family_id = new_story_family(request.form, reply_to)
+        subjects = chosen_people(request.form, family_id)
+        teller = request.form.get("storyteller")
+        teller_id = teller if teller in option_ids and teller in fam.tree_and_members(family_id) else g.viewer["id"]
+        record_id = record_in(request.form.get("record"), family_id)
         # keep the recording now, so a problem with the rest of the form doesn't lose it
         form = request.form.to_dict()
         kept = form.get("kept_audio") if form.get("kept_audio") in session.get("kept_uploads", []) else None
@@ -799,27 +834,30 @@ def add_memory():
         form["kept_audio"] = kept or ""
         files = {name: f for name, f in request.files.items() if name != "audio" or not kept}
         try:
-            story_id = memories.save_memory(form, files, teller_id, subjects, story_family(subjects),
+            story_id = memories.save_memory(form, files, teller_id, subjects, family_id,
                                             record_id=record_id, reply_to=reply_to)
         except memories.StoryError as problem:
             error = str(problem)
             kept_audio = memories.kept_upload(kept, "audio")
         else:
-            session.pop("kept_uploads", None)
+            # recordings kept from earlier tries that this story didn't use
+            memories.discard_kept(session.pop("kept_uploads", []))
             return redirect(url_for("story", story_id=story_id))
 
     ask = values.get("ask") or values.get("storyteller")
     if ask not in option_ids and ask != "me":
         ask = None
     chosen = ask or (option_ids[0] if options else "me")
+    reply = values.get("reply")
+    reply = fam.get_story(reply) if fam.can_see_story(reply) else None
     about = [pid for pid in values.getlist("about") if fam.can_see(pid)]
     if request.method == "GET":
         about = about or [chosen if chosen != "me" else g.viewer["id"]]
-    people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
-    from_record = values.get("record")
-    from_record = fam.RECORDS[from_record] | {"id": from_record} if fam.can_see_record(from_record) else None
-    reply = values.get("reply")
-    reply = fam.get_story(reply) if fam.can_see_story(reply) else None
+    family_id = reply["family"] if reply else story_family(about)
+    about = [pid for pid in about if pid in fam.tree_and_members(family_id)]
+    people = story_people(family_id)
+    from_record = record_in(values.get("record"), family_id)
+    from_record = fam.state().records[from_record] | {"id": from_record} if from_record else None
     return render_template("add-memory.html", options=options, chosen=chosen,
                            about=about, people=people, questions=fam.questions(current_family()),
                            error=error, form=request.form, from_record=from_record, reply=reply,
@@ -831,27 +869,26 @@ def add_memory():
 def write():
     """Write a story instead of recording it. The writer is always the signed-in person."""
     values = request.form if request.method == "POST" else request.args
-    record_id = values.get("record")
-    record_id = record_id if fam.can_see_record(record_id) else None
+    family_id = new_story_family(values)
+    record_id = record_in(values.get("record"), family_id)
     error = None
 
     if request.method == "POST":
-        subjects = [pid for pid in request.form.getlist("about") if fam.can_see(pid)]
+        subjects = chosen_people(request.form, family_id)
         form = request.form.to_dict()
         form["transcript"] = request.form.get("story", "")
         try:
-            story_id = memories.save_memory(form, request.files, g.viewer["id"], subjects, story_family(subjects),
+            story_id = memories.save_memory(form, request.files, g.viewer["id"], subjects, family_id,
                                             record_id=record_id)
         except memories.StoryError as problem:
             error = str(problem)
         else:
             return redirect(url_for("story", story_id=story_id))
 
-    about = [pid for pid in values.getlist("about") if fam.can_see(pid)]
-    people = [fam.get_person(pid) for pid in fam.PEOPLE if fam.can_see(pid)]
-    from_record = fam.RECORDS[record_id] | {"id": record_id} if record_id else None
-    return render_template("write.html", people=people, about=about, from_record=from_record,
-                           error=error, form=request.form, records=fam.archive_items())
+    about = chosen_people(values, family_id)
+    from_record = fam.state().records[record_id] | {"id": record_id} if record_id else None
+    return render_template("write.html", people=story_people(family_id), about=about, from_record=from_record,
+                           error=error, form=request.form, records=fam.archive_items(family_id))
 
 
 @app.route("/records/<record_id>")
@@ -883,7 +920,7 @@ def edit_record(record_id):
         "title": current["title"], "kind": current["kind"], "year": current.get("year") or "",
         "people": current.get("people") or "", "alt": current.get("alt") or "", "waiting": current.get("waiting") or ""}
     return render_template("scan.html", kinds=shoebox.KINDS, error=error, form=form, editing=current,
-                           family_name=fam.FAMILIES[current["family"]]["name"])
+                           family_name=fam.state().families[current["family"]]["name"])
 
 
 @app.route("/records/<record_id>/delete", methods=["GET", "POST"])
@@ -970,15 +1007,21 @@ def edit_event(event_id):
     return _event_form(event["family"], event)
 
 
-@app.route("/timeline/events/<int:event_id>/delete", methods=["POST"])
+@app.route("/timeline/events/<int:event_id>/delete", methods=["GET", "POST"])
 def delete_event(event_id):
+    """GET asks "Remove from the timeline?", POST removes it."""
     event = fam.get_event(event_id)
     if not event:
         abort(404)
     if not fam.can_tend(event["family"]):
         abort(403)
-    timeline_events.delete_event(event_id)
-    return redirect(url_for("timeline"))
+    if request.method == "POST":
+        timeline_events.delete_event(event_id)
+        return redirect(url_for("timeline"))
+    return render_template("confirm-delete.html", title=f"Remove {event['title']} from the timeline?",
+                           heading=str(event["year"]), detail="Any story it links to stays. This can't be undone.",
+                           action=url_for("delete_event", event_id=event_id),
+                           back=url_for("edit_event", event_id=event_id), button="Remove from the timeline")
 
 
 @app.route("/map")
@@ -1010,7 +1053,7 @@ def _place_form(family_id, place=None):
         except mapbook.PlaceError as problem:
             error = str(problem)
         else:
-            return redirect(url_for("family_map") + f"#{place_id}")
+            return redirect(url_for("family_map") + f"#place-{place_id}")
     form = request.form if request.method == "POST" else (
         {"name": place["name"], "short": place["short"], "families": place.get("families") or "",
          "years": place.get("years") or "", "side": place["side"],
@@ -1109,15 +1152,22 @@ def edit_journey(journey_id):
     return _journey_form(journey["family"], journey)
 
 
-@app.route("/map/journeys/<int:journey_id>/delete", methods=["POST"])
+@app.route("/map/journeys/<int:journey_id>/delete", methods=["GET", "POST"])
 def delete_journey(journey_id):
+    """GET asks "Remove this journey?", POST removes it."""
     journey = fam.get_journey(journey_id)
     if not journey:
         abort(404)
     if not journey["can_edit"]:
         abort(403)
-    mapbook.delete_journey(journey_id)
-    return redirect(url_for("family_map") + "#journeys-heading")
+    if request.method == "POST":
+        mapbook.delete_journey(journey_id)
+        return redirect(url_for("family_map") + "#journeys-heading")
+    return render_template("confirm-delete.html", title="Remove this journey from the map?",
+                           heading=f"{journey['start']['short']} to {journey['end']['short']}, {journey['year']}",
+                           detail="Both places stay on the map, and any story it links to stays too.",
+                           action=url_for("delete_journey", journey_id=journey_id),
+                           back=url_for("edit_journey", journey_id=journey_id), button="Remove the journey")
 
 
 @app.route("/archive")
@@ -1148,7 +1198,7 @@ def scan():
         else:
             return redirect(url_for("record", record_id=record_id))
     return render_template("scan.html", kinds=shoebox.KINDS, error=error, form=request.form,
-                           family_name=fam.FAMILIES[family_id]["name"])
+                           family_name=fam.state().families[family_id]["name"])
 
 
 if __name__ == "__main__":

@@ -27,7 +27,7 @@
       {% else %}
         <span class="portrait-initials" aria-hidden="true">{{ person.first[:1] }}{{ person.last[:1] }}</span>
       {% endif %}
-      <figcaption>{{ person.photo_caption or person.first }}</figcaption>
+      {% if person.photo_caption %}<figcaption>{{ person.photo_caption }}</figcaption>{% endif %}
     </figure>
 
     <section aria-labelledby="relative-name">

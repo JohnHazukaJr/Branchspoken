@@ -1,7 +1,6 @@
 """Adding, changing and removing the moments on a family's timeline, besides births."""
 
-from datetime import date
-
+import validate
 from db import get_db
 
 
@@ -10,10 +9,10 @@ class EventError(Exception):
 
 
 def clean_year(value, what="the year"):
-    value = (value or "").strip()
-    if not value.isdigit() or not 1000 <= int(value) <= date.today().year:
+    found = validate.year(value)
+    if found is None:
         raise EventError(f"Enter {what} as four digits, like 1952.")
-    return int(value)
+    return found
 
 
 def _details(form, sides, stories):

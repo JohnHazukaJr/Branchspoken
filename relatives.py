@@ -1,7 +1,6 @@
 """Adding relatives to a family tree and editing people's details."""
 
-from datetime import date
-
+import validate
 from accounts import unique_id
 from db import get_db
 from memories import StoryError, delete_story_with, remove_upload, save_upload
@@ -24,9 +23,10 @@ def _year(form, field, label):
     value = form.get(field, "").strip()
     if not value:
         return None
-    if not value.isdigit() or not 1500 <= int(value) <= date.today().year:
+    found = validate.year(value, validate.EARLIEST_BIRTH)
+    if found is None:
         raise RelativeError(f"{label} should be a year, like 1931.")
-    return int(value)
+    return found
 
 
 def clean_details(form):

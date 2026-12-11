@@ -38,32 +38,33 @@
       <div class="record-main">
 
       <section class="recording-who" aria-labelledby="recording-heading">
+        {% macro heading(o) -%}
+          Recording {% if not o %}yourself
+          {%- elif o.relation == "grandfather" %}Grandpa {{ o.person.first }}
+          {%- elif o.relation == "grandmother" %}Grandma {{ o.person.first }}
+          {%- else %}{{ o.person.first }}{% endif %}
+        {%- endmacro %}
         {% set matches = options|selectattr("person.id", "equalto", chosen)|list %}
-        {% set current = matches[0] if matches else none %}
-        <h1 id="recording-heading">Recording
-          {%- if current.relation == "grandfather" %} Grandpa {{ current.person.first }}
-          {%- elif current.relation == "grandmother" %} Grandma {{ current.person.first }}
-          {%- elif current %} {{ current.person.first }}
-          {%- else %} yourself{% endif -%}
-        </h1>
+        <h1 id="recording-heading">{{ heading(matches[0] if matches else none) }}</h1>
 
         <label for="storyteller">Who is telling the story?</label>
         <select id="storyteller" name="storyteller">
           {% for o in options %}
-            <option value="{{ o.person.id }}"{% if o.person.id == chosen %} selected{% endif %}>{{ o.person.name }}, your {{ o.relation }}</option>
+            <option value="{{ o.person.id }}" data-heading="{{ heading(o) }}"{% if o.person.id == chosen %} selected{% endif %}>{{ o.person.name }}, your {{ o.relation }}</option>
           {% endfor %}
-          <option value="me"{% if chosen == "me" %} selected{% endif %}>Me, I'm telling it myself</option>
+          <option value="me" data-heading="{{ heading(none) }}"{% if chosen == "me" %} selected{% endif %}>Me, I'm telling it myself</option>
         </select>
       </section>
 
+      {% if questions %}
       <section class="question" aria-labelledby="question-heading" data-questions="{{ questions|tojson|forceescape }}">
-        <p class="eyebrow">Question 1 of {{ questions|length }}</p>
+        <p class="eyebrow" aria-live="polite">Question 1 of {{ questions|length }}</p>
         <h2 id="question-heading">{{ questions[0] }}</h2>
-        <input type="hidden" name="question" value="1">
 
-        <button class="button button-ghost" type="button">Ask a follow-up</button>
-        <button class="button button-ghost" type="button">Skip</button>
+        <button class="button button-ghost" type="button" data-action="follow-up">Ask a follow-up</button>
+        <button class="button button-ghost" type="button" data-action="skip">Skip</button>
       </section>
+      {% endif %}
 
       <section class="record-controls" aria-labelledby="record-heading">
         <h2 class="visually-hidden" id="record-heading">Record</h2>

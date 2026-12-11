@@ -8,12 +8,12 @@ family.json with everything in it for moving to another program later.
 import csv
 import io
 import json
-import re
 import tempfile
 import zipfile
 from datetime import date
 from pathlib import Path
 
+import accounts
 import family as fam
 import memories
 
@@ -30,8 +30,15 @@ family.json    All of the above, plus the map and timeline, in one file for movi
 {missing}"""
 
 
-def _slug(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60] or "untitled"
+def slug(text):
+    """A file name from a title: 'Ruth's First Winter' -> 'ruth-s-first-winter'."""
+    return accounts.slug(text) or "untitled"
+
+
+def _cells(values):
+    """A spreadsheet row. Text starting with = + - or @ is shown as text, so a
+    name typed into the tree can never run as a formula when the file is opened."""
+    return ["'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v for v in values]
 
 
 def _file_for(path):
@@ -46,18 +53,18 @@ def _file_for(path):
 
 
 def _name(person_id):
-    p = fam.PEOPLE.get(person_id)
+    p = fam.state().people.get(person_id)
     return f"{p['first']} {p['last']}" if p else ""
 
 
 def family_zip(family_id):
     """The family as a zip file, open and ready to send. The caller closes it."""
-    family = fam.FAMILIES[family_id]
-    people_ids = fam.tree_people(family_id) | {m["person"] for m in fam.MEMBERS if m["family"] == family_id}
-    people_ids = sorted(people_ids, key=lambda pid: (fam.PEOPLE[pid]["last"], fam.PEOPLE[pid]["first"]))
-    stories = sorted((sid for sid, s in fam.STORIES.items() if s["family"] == family_id),
-                     key=lambda sid: fam.STORIES[sid]["added"])
-    records = [rid for rid, r in fam.RECORDS.items() if r["family"] == family_id]
+    family = fam.state().families[family_id]
+    people_ids = fam.tree_and_members(family_id)
+    people_ids = sorted(people_ids, key=lambda pid: (fam.state().people[pid]["last"], fam.state().people[pid]["first"]))
+    stories = sorted((sid for sid, s in fam.state().stories.items() if s["family"] == family_id),
+                     key=lambda sid: fam.state().stories[sid]["added"])
+    records = [rid for rid, r in fam.state().records.items() if r["family"] == family_id]
     missing = []
 
     out = tempfile.SpooledTemporaryFile(max_size=20 * 1024 * 1024)
@@ -82,12 +89,13 @@ def family_zip(family_id):
         sheet.writerow(["First name", "Last name", "Born", "Birthplace", "Died", "Deathplace",
                         "Parents", "Husband or wife", "Photo"])
         for pid in people_ids:
-            p = fam.PEOPLE[pid]
-            photo = add_file(p.get("photo"), "people", _slug(f"{p['first']} {p['last']} {pid}"))
+            p = fam.state().people[pid]
+            photo = add_file(p.get("photo"), "people", slug(f"{p['first']} {p['last']} {pid}"))
             parents = [_name(parent) for parent in p.get("parents", [])]
             spouse = _name(p.get("spouse"))
-            sheet.writerow([p["first"], p["last"], p.get("born") or "", p.get("birthplace") or "",
-                            p.get("died") or "", p.get("deathplace") or "", "; ".join(parents), spouse, photo or ""])
+            sheet.writerow(_cells([p["first"], p["last"], p.get("born") or "", p.get("birthplace") or "",
+                                   p.get("died") or "", p.get("deathplace") or "", "; ".join(parents), spouse,
+                                   photo or ""]))
             people.append({"id": pid, "first_name": p["first"], "last_name": p["last"], "sex": p.get("sex"),
                            "born": p.get("born"), "birthplace": p.get("birthplace"), "died": p.get("died"),
                            "deathplace": p.get("deathplace"), "parents": p.get("parents", []),
@@ -97,8 +105,8 @@ def family_zip(family_id):
         # stories
         story_list, used = [], set()
         for sid in stories:
-            s = fam.STORIES[sid]
-            stem = base = _slug(f"{s.get('year') or ''} {s['title']}")
+            s = fam.state().stories[sid]
+            stem = base = slug(f"{s.get('year') or ''} {s['title']}")
             count = 1
             while stem in used:     # two stories with the same title
                 count += 1
@@ -106,7 +114,7 @@ def family_zip(family_id):
             used.add(stem)
             audio = add_file(s.get("audio"), "stories", stem)
             photo = add_file(s.get("photo"), "stories", stem + "-photo")
-            place = fam.PLACES.get(s.get("place"), {}).get("name")
+            place = fam.state().places.get(s.get("place"), {}).get("name")
             about = ", ".join(_name(pid) for pid in s["subjects"])
             lines = [s["title"], "=" * len(s["title"]), "",
                      f"About: {about}",
@@ -132,9 +140,10 @@ def family_zip(family_id):
         sheet = csv.writer(rows)
         sheet.writerow(["Title", "Kind", "Year", "People", "Description", "Scan"])
         for rid in records:
-            r = fam.RECORDS[rid]
-            scan = add_file(r.get("image"), "archive", _slug(f"{r['title']} {rid}"))
-            sheet.writerow([r["title"], r["kind"], r.get("year") or "", r.get("people") or "", r.get("alt") or "", scan or ""])
+            r = fam.state().records[rid]
+            scan = add_file(r.get("image"), "archive", slug(f"{r['title']} {rid}"))
+            sheet.writerow(_cells([r["title"], r["kind"], r.get("year") or "", r.get("people") or "",
+                                   r.get("alt") or "", scan or ""]))
             record_list.append({"id": rid, "title": r["title"], "kind": r["kind"], "year": r.get("year"),
                                 "people": r.get("people"), "description": r.get("alt"), "scan": scan})
         z.writestr("archive.csv", "﻿" + rows.getvalue())
@@ -147,12 +156,12 @@ def family_zip(family_id):
             "archive": record_list,
             "places": [{"name": p["name"], "years": p.get("years"), "families": p.get("families"),
                         "latitude": p.get("lat"), "longitude": p.get("lng")}
-                       for p in fam.PLACES.values() if p["family"] == family_id],
-            "journeys": [{"year": j["year"], "from": fam.PLACES[j["from"]]["name"], "to": fam.PLACES[j["to"]]["name"],
+                       for p in fam.state().places.values() if p["family"] == family_id],
+            "journeys": [{"year": j["year"], "from": fam.state().places[j["from"]]["name"], "to": fam.state().places[j["to"]]["name"],
                           "text": j["text"]}
-                         for j in fam.JOURNEYS if j["family"] == family_id],
+                         for j in fam.state().journeys if j["family"] == family_id],
             "timeline": [{"year": e["year"], "title": e["title"], "note": e.get("note")}
-                         for e in fam.EVENTS if e["family"] == family_id],
+                         for e in fam.state().events if e["family"] == family_id],
         }, indent=2, ensure_ascii=False))
 
         note = ""

@@ -13,13 +13,16 @@ const transcript = document.querySelector('#transcript');
 const storyteller = document.querySelector('#storyteller');
 const recordingHeading = document.querySelector('#recording-heading');
 
+const questionSection = document.querySelector('.question');
 const questionCount = document.querySelector('.question .eyebrow');
 const questionHeading = document.querySelector('#question-heading');
-const questionInput = document.querySelector('input[name="question"]');
-const [followUpButton, skipButton] = document.querySelectorAll('.question .button');
+const followUpButton = document.querySelector('[data-action="follow-up"]');
+const skipButton = document.querySelector('[data-action="skip"]');
+const cancelLink = document.querySelector('.record-bar a');
+const submitButtons = form.querySelectorAll('button[type="submit"]');
 
 // the interview questions come from the server, on the question section
-const questions = JSON.parse(document.querySelector('.question').dataset.questions);
+const questions = questionSection ? JSON.parse(questionSection.dataset.questions) : [];
 
 const followUps = [
   'Can you tell me more about that?',
@@ -28,7 +31,7 @@ const followUps = [
   'How did that feel at the time?'
 ];
 
-let questionIndex = Number(questionInput.value) - 1;
+let questionIndex = 0;
 let followUpIndex = 0;
 
 let mediaRecorder = null;
@@ -37,23 +40,17 @@ let startedAt = 0;
 let timerId = null;
 let recognition = null;
 let isRecording = false;
+let unsaved = false;     // a recording or words that would be lost by leaving
+let saving = false;
 
 
 // ---------- Who is being recorded ----------
 
+// each choice carries its own heading, worked out on the server
 function updateRecordingHeading() {
   const option = storyteller.options[storyteller.selectedIndex];
-  const name = option.text.split(',')[0];
-  const relation = option.text.split(',')[1] || '';
-
-  if (storyteller.value === 'me') {
-    recordingHeading.textContent = 'Recording yourself';
-  } else if (relation.includes('grandfather')) {
-    recordingHeading.textContent = 'Recording Grandpa ' + name.split(' ')[0];
-  } else if (relation.includes('grandmother')) {
-    recordingHeading.textContent = 'Recording Grandma ' + name.split(' ')[0];
-  } else {
-    recordingHeading.textContent = 'Recording ' + name;
+  if (option && option.dataset.heading) {
+    recordingHeading.textContent = option.dataset.heading;
   }
 }
 
@@ -72,18 +69,19 @@ function showQuestion(text, label) {
   }
 }
 
-skipButton.addEventListener('click', () => {
-  questionIndex = (questionIndex + 1) % questions.length;
-  followUpIndex = 0;
-  questionInput.value = questionIndex + 1;
-  showQuestion(questions[questionIndex], `Question ${questionIndex + 1} of ${questions.length}`);
-});
+if (questions.length) {
+  skipButton.addEventListener('click', () => {
+    questionIndex = (questionIndex + 1) % questions.length;
+    followUpIndex = 0;
+    showQuestion(questions[questionIndex], `Question ${questionIndex + 1} of ${questions.length}`);
+  });
 
-followUpButton.addEventListener('click', () => {
-  const text = followUps[followUpIndex % followUps.length];
-  followUpIndex++;
-  showQuestion(text, `Follow-up to question ${questionIndex + 1}`);
-});
+  followUpButton.addEventListener('click', () => {
+    const text = followUps[followUpIndex % followUps.length];
+    followUpIndex++;
+    showQuestion(text, `Follow-up to question ${questionIndex + 1}`);
+  });
+}
 
 
 // ---------- Timer ----------
@@ -118,7 +116,8 @@ function startTranscribing() {
   recognition = new SpeechRecognition();
   recognition.continuous = true;
   recognition.interimResults = true;
-  recognition.lang = 'en-US';
+  // the page's language, or the browser's
+  recognition.lang = navigator.language || document.documentElement.lang || 'en-US';
 
   let finished = transcript.value;
 
@@ -197,6 +196,7 @@ async function startRecording() {
     const files = new DataTransfer();
     files.items.add(file);
     audioInput.files = files.files;
+    unsaved = true;
 
     statusMessage.textContent = `Saved ${timer.textContent} of audio. It will upload with the story.`;
   });
@@ -232,9 +232,51 @@ recordButton.addEventListener('click', () => {
 
 // finish the recording before the story is saved
 form.addEventListener('submit', (event) => {
+  if (saving) {
+    // already on its way: a second tap would save the story twice
+    event.preventDefault();
+    return;
+  }
   if (isRecording) {
     event.preventDefault();
     stopRecording();
     mediaRecorder.addEventListener('stop', () => form.requestSubmit(), { once: true });
+    return;
+  }
+  saving = true;
+  submitButtons.forEach((button) => { button.disabled = true; });
+  statusMessage.textContent = 'Saving the story…';
+});
+
+// coming back with the browser's Back button: the form can be sent again
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) {
+    saving = false;
+    submitButtons.forEach((button) => { button.disabled = false; });
   }
 });
+
+
+// ---------- Not losing a recording by accident ----------
+
+form.addEventListener('input', () => { unsaved = true; });
+audioInput.addEventListener('change', () => { unsaved = true; });
+
+function hasUnsavedWork() {
+  return !saving && (isRecording || unsaved);
+}
+
+window.addEventListener('beforeunload', (event) => {
+  if (hasUnsavedWork()) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+
+if (cancelLink) {
+  cancelLink.addEventListener('click', (event) => {
+    if (hasUnsavedWork() && !window.confirm('Leave without saving? The recording and anything you typed will be lost.')) {
+      event.preventDefault();
+    }
+  });
+}

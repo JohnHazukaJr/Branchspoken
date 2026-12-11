@@ -100,3 +100,13 @@ def eyebrow(client, person_id):
 def form_error(response):
     match = re.search(r'class="form-error"[^>]*>(.*?)</p>', page(response))
     return match.group(1).replace("&#39;", "'") if match else None
+
+
+def sent_invite(response_or_html):
+    """(code, invite token, path) from the invite message shown after sending an invite."""
+    html = response_or_html if isinstance(response_or_html, str) else page(response_or_html)
+    message = html.split('<textarea id="invite-message"')[1].split("</textarea>")[0]
+    path = re.search(r"http://localhost(/join\?code=[^\s<]+)", message).group(1).replace("&amp;", "&")
+    code = re.search(r"code=([A-Z0-9-]+)", path).group(1)
+    token = re.search(r"invite=([\w-]+)", path).group(1)
+    return code, token, path

@@ -8,6 +8,7 @@ They refuse to run on a database with real accounts unless you add --force.
 """
 
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -74,11 +75,14 @@ def seed(conn):
 
         for position, m in enumerate(MEMBERS):
             cur.execute(
-                """INSERT INTO members (family_id, person_id, role, note, position, invited_by, invited_at)
+                """INSERT INTO members (family_id, person_id, role, note, position, invited_by, invited_at,
+                                       invite_token)
                    VALUES (%s, %s, %s, %s, %s, %s,
-                           CASE WHEN %s::int IS NULL THEN NULL ELSE now() - make_interval(days => %s::int) END)""",
+                           CASE WHEN %s::int IS NULL THEN NULL ELSE now() - make_interval(days => %s::int) END,
+                           %s)""",
                 (m["family"], m["person"], m["role"], m.get("note"), position, m.get("invited_by"),
-                 m.get("invited_days_ago"), m.get("invited_days_ago")))
+                 m.get("invited_days_ago"), m.get("invited_days_ago"),
+                 secrets.token_urlsafe(16) if m["role"] == "pending" else None))
 
         for u in USERS:
             cur.execute(

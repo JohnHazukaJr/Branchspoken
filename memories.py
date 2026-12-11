@@ -6,6 +6,9 @@ import secrets
 from datetime import date
 from pathlib import Path
 
+from flask import g, has_app_context
+
+import db
 from accounts import unique_id
 from db import get_db
 
@@ -62,20 +65,41 @@ def save_upload(file, expected):
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     name = f"{secrets.token_urlsafe(16)}.{extension}"
     file.save(UPLOAD_DIR / name)
-    return f"uploads/{name}"
+    path = f"uploads/{name}"
+    _clean_up_if_unused(path)
+    return path
+
+
+def in_use(cur, path):
+    """True if a story, person or archive record points at this file."""
+    cur.execute(
+        """SELECT EXISTS (SELECT 1 FROM stories WHERE audio = %(p)s OR photo = %(p)s)
+               OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s)
+               OR EXISTS (SELECT 1 FROM records WHERE image = %(p)s) AS used""",
+        {"p": path})
+    return cur.fetchone()["used"]
+
+
+def _delete_file(path):
+    (UPLOAD_DIR / path.removeprefix("uploads/")).unlink(missing_ok=True)
+
+
+def _clean_up_if_unused(path):
+    """Once the request is over, delete the file if nothing ended up pointing at it:
+    a photo saved before the form turned out to have a problem, or changes that were rolled back."""
+    if not has_app_context():
+        return
+    waiting = g.setdefault("uploads_to_check", set())
+    if not waiting:
+        def check(cur, committed):
+            for p in g.pop("uploads_to_check", set()):
+                if not in_use(cur, p):
+                    _delete_file(p)
+        db.when_done(check)
+    waiting.add(path)
 
 
 # ---------- Turning the form into a story ----------
-
-def _unique_story_id(cur, title):
-    base = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:60] or "story"
-    candidate, number = base, 2
-    while True:
-        cur.execute("SELECT 1 FROM stories WHERE id = %s", (candidate,))
-        if not cur.fetchone():
-            return candidate
-        candidate, number = f"{base}-{number}", number + 1
-
 
 def _paragraphs(transcript):
     """Split the transcript on blank lines, or on single lines if there are none."""
@@ -115,6 +139,14 @@ def _place_for(cur, family_id, typed, subjects, year):
     return place_id
 
 
+def _when(form):
+    """What was typed in "When?", and the year in it if there is one: "Summer of 1952" -> 1952.
+    A year still to come isn't a memory yet, so it isn't taken as the year."""
+    when = form.get("when", "").strip()[:60]
+    years = [int(y) for y in re.findall(r"\b(1\d\d\d|20\d\d)\b", when) if int(y) <= date.today().year]
+    return when, years[0] if years else None
+
+
 def _length(seconds):
     minutes, seconds = divmod(seconds, 60)
     if minutes and seconds:
@@ -143,9 +175,7 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
         raise StoryError("Record something, write it down or add a photo before saving.")
 
     story_type = "voice" if audio else "photo" if photo and not paragraphs else "text"
-    when = form.get("when", "").strip()[:60]
-    year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
-    year_number = int(year.group(1)) if year else None
+    when, year_number = _when(form)
 
     seconds = int(form["duration"]) if form.get("duration", "").isdigit() else 0
     if not paragraphs:
@@ -153,7 +183,7 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
 
     conn = get_db()
     with conn.cursor() as cur:
-        story_id = _unique_story_id(cur, title)
+        story_id = unique_id(cur, "stories", title, fallback="story")
         cur.execute(
             """INSERT INTO stories (id, family_id, title, type, teller_id, era, year, minutes, place_id, added,
                                     excerpt, body, photo, photo_alt, photo_caption, audio, audio_length,
@@ -186,9 +216,20 @@ def save_memory(form, files, teller_id, subjects, family_id, record_id=None, rep
 def keep_upload(file, expected):
     """Save an upload now so the form can be sent again without it. Returns its path, or None."""
     try:
-        return save_upload(file, expected)
+        path = save_upload(file, expected)
     except StoryError:
         return None
+    # it waits for the next try, so it isn't cleaned up at the end of this one
+    if path and has_app_context():
+        g.get("uploads_to_check", set()).discard(path)
+    return path
+
+
+def discard_kept(paths):
+    """Recordings kept from earlier tries that the saved story didn't use."""
+    for path in paths:
+        if kept_upload(path, "audio"):
+            _clean_up_if_unused(path)
 
 
 def kept_upload(path, expected):
@@ -203,12 +244,7 @@ def kept_upload(path, expected):
     if kind != expected:
         return None
     with get_db().cursor() as cur:
-        cur.execute(
-            """SELECT EXISTS (SELECT 1 FROM stories WHERE audio = %(p)s OR photo = %(p)s)
-                   OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s)
-                   OR EXISTS (SELECT 1 FROM records WHERE image = %(p)s) AS used""",
-            {"p": path})
-        if cur.fetchone()["used"]:
+        if in_use(cur, path):
             return None
     return path
 
@@ -216,16 +252,16 @@ def kept_upload(path, expected):
 # ---------- Editing and deleting ----------
 
 def remove_upload(cur, path):
-    """Delete an uploaded file once no story, person or archive record uses it any more."""
+    """Delete an uploaded file once no story, person or archive record uses it any more.
+
+    In a request this waits until the change is saved: if it's rolled back, the
+    file is still there for whatever points at it."""
     if not path or not path.startswith("uploads/"):
         return
-    cur.execute(
-        """SELECT EXISTS (SELECT 1 FROM stories WHERE audio = %(p)s OR photo = %(p)s)
-               OR EXISTS (SELECT 1 FROM people WHERE photo = %(p)s)
-               OR EXISTS (SELECT 1 FROM records WHERE image = %(p)s) AS used""",
-        {"p": path})
-    if not cur.fetchone()["used"]:
-        (UPLOAD_DIR / path.removeprefix("uploads/")).unlink(missing_ok=True)
+    if has_app_context():
+        _clean_up_if_unused(path)
+    elif not in_use(cur, path):
+        _delete_file(path)
 
 
 def update_story(story_id, form, files, subjects, family_id):
@@ -242,9 +278,7 @@ def update_story(story_id, form, files, subjects, family_id):
     new_photo = save_upload(files.get("photo"), "image")
     new_audio = save_upload(files.get("audio"), "audio")
     seconds = int(form["duration"]) if form.get("duration", "").isdigit() else 0
-    when = form.get("when", "").strip()[:60]
-    year = re.search(r"\b(1[6-9]\d\d|20\d\d)\b", when)
-    year_number = int(year.group(1)) if year else None
+    when, year_number = _when(form)
 
     conn = get_db()
     with conn.cursor() as cur:

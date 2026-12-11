@@ -1,9 +1,10 @@
 """Inviting relatives to a family tree."""
 
 import re
+import secrets
 from urllib.parse import quote
 
-from accounts import unique_id
+from accounts import create_person
 from db import get_db
 
 RELATIONSHIPS = {
@@ -66,15 +67,12 @@ def create_invite(family_id, inviter_id, name, relationship, contact, on_tree=()
         if on_the_tree:
             person_id = on_the_tree["id"]
         else:
-            person_id = unique_id(cur, "people", first)
-            cur.execute(
-                "INSERT INTO people (id, first_name, last_name, side) VALUES (%s, %s, %s, 'both')",
-                (person_id, first, last))
+            person_id = create_person(cur, first, last)
         cur.execute(
             """INSERT INTO members (family_id, person_id, role, position, invited_by, invited_at,
-                                    invited_contact, invited_relationship)
-               VALUES (%s, %s, 'pending', 1000, %s, now(), %s, %s)""",
-            (family_id, person_id, inviter_id, contact, relationship))
+                                    invited_contact, invited_relationship, invite_token)
+               VALUES (%s, %s, 'pending', 1000, %s, now(), %s, %s, %s)""",
+            (family_id, person_id, inviter_id, contact, relationship, secrets.token_urlsafe(16)))
     conn.commit()
     return person_id
 
@@ -94,12 +92,15 @@ def get_invite(family_id, person_id, viewer_id, join_url):
     if not invite:
         return None
 
-    link = f"{join_url}?code={invite['invite_code']}"
+    # the link is just for them: it saves their spot on the tree
+    link = f"{join_url}?code={quote(invite['invite_code'])}&invite={quote(invite['invite_token'] or '')}"
     message = (f"Hi {invite['first_name']}, I added you to {invite['family_name']} on Branch Spoken, "
                f"where our family keeps the stories we tell about each other. "
-               f"Join with this link and the name {invite['first_name']} {invite['last_name']}: {link}")
-    contact = invite["invited_contact"]
-    if "@" in contact:
+               f"Join with this link, it's just for you: {link}")
+    contact = invite["invited_contact"] or ""
+    if not contact:
+        send_link = send_label = None
+    elif "@" in contact:
         send_link = f"mailto:{quote(contact)}?subject={quote('Join our family tree')}&body={quote(message)}"
         send_label = "Send by email"
     else:

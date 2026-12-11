@@ -3,10 +3,10 @@
 import hashlib
 import re
 import secrets
-from datetime import date
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import validate
 from db import get_db
 
 MIN_PASSWORD_LENGTH = 8
@@ -35,12 +35,17 @@ def session_key(user):
     return hashlib.sha256(user["password_hash"].encode()).hexdigest()[:16]
 
 
+# checked when there's no account with that email, so a wrong email takes as long as a wrong password
+_NO_ACCOUNT_HASH = generate_password_hash(secrets.token_urlsafe(16))
+
+
 def check_login(email, password):
     """The user if the email and password match, otherwise None."""
     user = find_user(email)
-    if user and check_password_hash(user["password_hash"], password):
-        return user
-    return None
+    if not user:
+        check_password_hash(_NO_ACCOUNT_HASH, password)
+        return None
+    return user if check_password_hash(user["password_hash"], password) else None
 
 
 # ---------- Forgotten passwords ----------
@@ -99,15 +104,17 @@ def find_family_by_code(code):
         return cur.fetchone()
 
 
-def family_keeper(family_id):
-    """The person who started a tree, for 'Thomas Miller invited you'."""
+def find_invite(family_id, token):
+    """The pending spot an invite link saved, if it's still waiting: {person_id, first_name, last_name}."""
+    if not token:
+        return None
     with get_db().cursor() as cur:
         cur.execute(
-            """SELECT p.first_name, p.last_name FROM members m
+            """SELECT m.person_id, p.first_name, p.last_name FROM members m
                JOIN people p ON p.id = m.person_id
-               WHERE m.family_id = %s AND m.role = 'keeper'
-               ORDER BY m.position LIMIT 1""",
-            (family_id,))
+               LEFT JOIN users u ON u.person_id = p.id
+               WHERE m.family_id = %s AND m.invite_token = %s AND m.role = 'pending' AND u.id IS NULL""",
+            (family_id, token.strip()))
         return cur.fetchone()
 
 
@@ -124,13 +131,14 @@ def families_of(person_id):
 
 # ---------- Creating things ----------
 
-def _slug(text):
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+def slug(text, length=60):
+    """'Ruth's First Winter' -> 'ruth-s-first-winter', for page addresses and file names."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:length].strip("-")
 
 
-def unique_id(cur, table, base):
+def unique_id(cur, table, base, fallback=None):
     """'ruth', or 'ruth-2' if that's taken, for page addresses."""
-    base = _slug(base) or table.rstrip("s")
+    base = slug(base) or fallback or table.rstrip("s")
     candidate, number = base, 2
     while True:
         cur.execute(f"SELECT 1 FROM {table} WHERE id = %s", (candidate,))
@@ -213,7 +221,8 @@ def _sex(value):
     return value if value in ("f", "m") else None
 
 
-def _create_person(cur, first, last, born=None, sex=None):
+def create_person(cur, first, last, born=None, sex=None):
+    """A new person, not yet on any tree. Returns their id."""
     person_id = unique_id(cur, "people", first)
     cur.execute(
         """INSERT INTO people (id, first_name, last_name, side, born, sex)
@@ -238,13 +247,13 @@ def sign_up(first, last, born, email, password, tree_name, sex=None):
         raise AccountError("Enter your first and last name.")
     if not tree_name.strip():
         raise AccountError("Give your tree a name.")
-    if born is not None and not 1900 <= born <= date.today().year:
+    if born is not None and validate.year(born, validate.EARLIEST_SIGN_UP) is None:
         raise AccountError("Check the year you were born.")
     _check_new_account(email, password)
 
     conn = get_db()
     with conn.cursor() as cur:
-        person_id = _create_person(cur, first, last, born, sex)
+        person_id = create_person(cur, first, last, born, sex)
 
         family_id = unique_id(cur, "families", tree_name)
         cur.execute(
@@ -264,12 +273,12 @@ def sign_up(first, last, born, email, password, tree_name, sex=None):
     return user_id, person_id, family_id
 
 
-def join(code, first, last, email, password, sex=None):
+def join(code, first, last, email, password, sex=None, invite_token=None):
     """Create an account in an existing tree.
 
-    If the tree already has a pending invite for someone with this name,
-    the account takes over that person, so stories about them stay linked.
-    Returns (user_id, person_id, family_id).
+    With the link from a personal invite, the account takes over the spot saved
+    for that person, so stories about them stay linked. With just the tree's
+    code, they join as someone new. Returns (user_id, person_id, family_id).
     """
     family = find_family_by_code(code)
     if not family:
@@ -280,25 +289,18 @@ def join(code, first, last, email, password, sex=None):
 
     conn = get_db()
     with conn.cursor() as cur:
-        cur.execute(
-            """SELECT m.person_id FROM members m
-               JOIN people p ON p.id = m.person_id
-               LEFT JOIN users u ON u.person_id = p.id
-               WHERE m.family_id = %s AND m.role = 'pending' AND u.id IS NULL
-                 AND lower(p.first_name) = lower(%s) AND lower(p.last_name) = lower(%s)""",
-            (family["id"], first.strip(), last.strip()))
-        invited = cur.fetchone()
+        invited = find_invite(family["id"], invite_token)
 
         if invited:
             person_id = invited["person_id"]
             cur.execute(
-                """UPDATE members SET role = 'storyteller', note = NULL
+                """UPDATE members SET role = 'storyteller', note = NULL, invite_token = NULL
                    WHERE family_id = %s AND person_id = %s""",
                 (family["id"], person_id))
             # what they said, unless the family already filled it in
             cur.execute("UPDATE people SET sex = COALESCE(sex, %s) WHERE id = %s", (_sex(sex), person_id))
         else:
-            person_id = _create_person(cur, first, last, sex=sex)
+            person_id = create_person(cur, first, last, sex=sex)
             cur.execute(
                 """INSERT INTO members (family_id, person_id, role, position)
                    VALUES (%s, %s, 'storyteller', 100)""",
@@ -357,9 +359,9 @@ def _merge_person(cur, old_id, new_id):
     cur.execute("DELETE FROM people WHERE id = %s", (old_id,))
 
 
-def join_with_account(person_id, code):
-    """Someone signed in joins another tree. If it has an invite waiting under their
-    name, they take that spot. Returns the family id."""
+def join_with_account(person_id, code, invite_token=None):
+    """Someone signed in joins another tree. With the link from a personal invite,
+    they take the spot it saved for them. Returns the family id."""
     family = find_family_by_code(code)
     if not family:
         raise AccountError("We couldn't find that invite code. Check it and try again.")
@@ -371,15 +373,7 @@ def join_with_account(person_id, code):
         if cur.fetchone():
             raise AccountError(f"You're already in {family['name']}.")
 
-        cur.execute(
-            """SELECT m.person_id FROM members m
-               JOIN people p ON p.id = m.person_id
-               JOIN people me ON me.id = %s
-               LEFT JOIN users u ON u.person_id = p.id
-               WHERE m.family_id = %s AND m.role = 'pending' AND u.id IS NULL
-                 AND lower(p.first_name) = lower(me.first_name) AND lower(p.last_name) = lower(me.last_name)""",
-            (person_id, family["id"]))
-        invited = cur.fetchone()
+        invited = find_invite(family["id"], invite_token)
         if invited:
             _merge_person(cur, invited["person_id"], person_id)
 

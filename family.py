@@ -1,112 +1,185 @@
-"""Works out relationships, story counts and page data from the family data."""
+"""Works out relationships, story counts and page data from the family data.
+
+Each request gets its own FamilyState, kept on flask.g, holding only the trees
+the signed-in person belongs to. Nothing is shared between requests, so a
+worker can serve several at once.
+"""
 
 import math
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
-from db import load_family_data
+from flask import g, has_app_context
 
-# Who is signed in, set by refresh() from the login session
-VIEWER_ID = None
+import db
 
-# Filled in from the database by refresh() at the start of every request
-PEOPLE, FAMILIES, STORIES, RECORDS, PLACES = {}, {}, {}, {}, {}
-JOURNEYS, EVENTS, MEMBERS, QUESTIONS = [], [], [], []
-FAMILY_QUESTIONS = {}
 
-# The trees the viewer belongs to, and everyone in them.
-# Nobody outside these trees is shown to the viewer.
-VIEWER_FAMILIES = []
-VIEWER_ROLES = {}          # family_id -> the viewer's role in it
-VISIBLE = set()
+class FamilyState:
+    """Everything one request knows about the family, read from the database once."""
 
-# each family's tree layout, worked out once per request (cleared by refresh)
-_LAYOUTS = {}
+    def __init__(self, data=None, viewer_id=None, viewer_roles=None):
+        data = data or {}
+        self.people = data.get("people", {})
+        self.families = data.get("families", {})
+        self.stories = data.get("stories", {})
+        self.records = data.get("records", {})
+        self.places = data.get("places", {})
+        self.journeys = data.get("journeys", [])
+        self.events = data.get("events", [])
+        self.members = data.get("members", [])
+        self.questions = data.get("questions", [])
+        self.family_questions = data.get("family_questions", {})
+
+        # who is signed in, and their role in each tree (pending invites included)
+        self.viewer_id = viewer_id
+        self.viewer_roles = viewer_roles or {}
+        # the trees the viewer belongs to. Nobody outside them is shown to the viewer.
+        self.viewer_families = [f for f, role in self.viewer_roles.items()
+                                if role != "pending" and f in self.families]
+
+        # worked out on first use, once per request
+        self.layouts = {}
+        self.ancestors = {}
+        self.cache = {}
+        self._visible = None
+
+    @property
+    def visible(self):
+        """Everyone in the viewer's trees, drawn on them or members of them."""
+        if self._visible is None:
+            found = set()
+            if self.viewer_families:
+                with using(self):
+                    for family_id in self.viewer_families:
+                        found |= tree_and_members(family_id)
+            self._visible = found
+        return self._visible
+
+    def members_of(self, family_id):
+        """Everyone who belongs to a tree, invites included."""
+        if "members" not in self.cache:
+            by_family = {}
+            for m in self.members:
+                by_family.setdefault(m["family"], set()).add(m["person"])
+            self.cache["members"] = by_family
+        return self.cache["members"].get(family_id, set())
+
+
+_EMPTY = FamilyState()
+
+
+def _s():
+    """The family data for this request."""
+    if has_app_context():
+        return g.get("family_state") or _EMPTY
+    return _EMPTY
+
+
+def state():
+    return _s()
+
+
+def load(viewer_id=None, family_ids=None):
+    """Read a FamilyState from the database: the viewer's own trees, or the trees asked for."""
+    roles = db.viewer_roles(viewer_id) if viewer_id else {}
+    if family_ids is None:
+        family_ids = [f for f, role in roles.items() if role != "pending"]
+    data = db.load_family_data(family_ids, viewer_id)
+    return FamilyState(data, viewer_id, roles)
 
 
 def refresh(viewer_id=None):
-    """Reload the family from the database so new stories show up right away."""
-    globals().update(load_family_data())
-    _LAYOUTS.clear()
-    _ANCESTORS.clear()
-    globals()["VIEWER_ID"] = viewer_id
+    """Load the viewer's trees for this request so new stories show up right away."""
+    g.family_state = load(viewer_id)
+    return g.family_state
 
-    families = []
-    for m in MEMBERS:
-        if m["person"] == viewer_id and m["role"] != "pending" and m["family"] not in families:
-            families.append(m["family"])
-    visible = set()
-    for family_id in families:
-        visible |= tree_people(family_id)
-        visible |= {m["person"] for m in MEMBERS if m["family"] == family_id}
-    globals()["VIEWER_FAMILIES"] = families
-    globals()["VIEWER_ROLES"] = {m["family"]: m["role"] for m in MEMBERS if m["person"] == viewer_id}
-    globals()["VISIBLE"] = visible
+
+@contextmanager
+def using(other):
+    """Work something out with another FamilyState for a moment, like a tree the viewer is joining."""
+    before = g.get("family_state")
+    g.family_state = other
+    try:
+        yield other
+    finally:
+        g.family_state = before
 
 
 def can_see(person_id):
-    return person_id in VISIBLE
+    return person_id in _s().visible
 
 
 def families_with(person_id):
     """The viewer's trees that include this person, on the tree or as a member."""
-    return [f for f in VIEWER_FAMILIES
-            if person_id in tree_people(f) or person_id in {m["person"] for m in MEMBERS if m["family"] == f}]
+    return [f for f in _s().viewer_families
+            if person_id in tree_people(f) or person_id in _s().members_of(f)]
 
 
 def can_add_relatives(person_id):
     """Keepers and Editors can add relatives to anyone in their trees."""
-    return any(VIEWER_ROLES.get(f) in ("keeper", "editor") for f in families_with(person_id))
+    return any(_s().viewer_roles.get(f) in ("keeper", "editor") for f in families_with(person_id))
 
 
 def can_edit_person(person_id):
     """Keepers and Editors can edit anyone in their trees, everyone can edit themselves."""
-    return person_id == VIEWER_ID or can_add_relatives(person_id)
+    return person_id == _s().viewer_id or can_add_relatives(person_id)
 
 
 def can_edit_story(story_id):
     """Whoever told the story, or a Keeper or Editor of a tree it's about."""
-    story = STORIES.get(story_id)
+    story = _s().stories.get(story_id)
     if not story or not can_see_story(story_id):
         return False
-    if story["teller"] == VIEWER_ID:
+    if story["teller"] == _s().viewer_id:
         return True
     return can_tend(story["family"])
 
 
 def can_tend(family_id):
     """Keepers and Editors look after a tree's timeline, map and shoebox."""
-    return VIEWER_ROLES.get(family_id) in ("keeper", "editor")
+    return _s().viewer_roles.get(family_id) in ("keeper", "editor")
 
 
 def unplaced_members(family_id, exclude=()):
     """Members who aren't drawn on the tree yet, like an accepted invite, to place as a relative."""
     on_tree = tree_people(family_id)
-    ids = [m["person"] for m in MEMBERS
+    ids = [m["person"] for m in _s().members
            if m["family"] == family_id and m["person"] not in on_tree and m["person"] not in exclude]
     return [get_person(pid) for pid in ids]
 
 
+def tree_and_members(family_id):
+    """Everyone drawn on a tree, plus its members who aren't drawn yet."""
+    return tree_people(family_id) | _s().members_of(family_id)
+
+
 def can_see_story(story_id):
     """Stories stay with the tree they were shared in."""
-    story = STORIES.get(story_id)
-    return bool(story) and story["family"] in VIEWER_FAMILIES
+    story = _s().stories.get(story_id)
+    return bool(story) and story["family"] in _s().viewer_families
 
 
 def can_see_media(path):
     """True if an uploaded file belongs to a story, person or archive record the viewer can see."""
-    return (any(path in (s.get("audio"), s.get("photo")) and can_see_story(sid)
-                for sid, s in STORIES.items())
-            or any(p.get("photo") == path and can_see(pid) for pid, p in PEOPLE.items())
-            or any(r.get("image") == path and can_see_record(rid) for rid, r in RECORDS.items()))
+    s = _s()
+    if "media" not in s.cache:
+        seen = set()
+        for sid, story in s.stories.items():
+            if can_see_story(sid):
+                seen.update(p for p in (story.get("audio"), story.get("photo")) if p)
+        seen.update(p["photo"] for pid, p in s.people.items() if p.get("photo") and can_see(pid))
+        seen.update(r["image"] for rid, r in s.records.items() if r.get("image") and can_see_record(rid))
+        s.cache["media"] = seen
+    return path in s.cache["media"]
 
 
 # ---------- People ----------
 
 def get_person(person_id):
     """A person with their id and display names filled in, or None."""
-    if person_id not in PEOPLE:
+    if person_id not in _s().people:
         return None
-    p = dict(PEOPLE[person_id], id=person_id)
+    p = dict(_s().people[person_id], id=person_id)
     p["name"] = f"{p['first']} {p['last']}"
     p["pronoun"] = {"f": "her", "m": "his"}.get(p["sex"], "their")
     p["object"] = {"f": "her", "m": "him"}.get(p["sex"], "them")
@@ -114,31 +187,24 @@ def get_person(person_id):
 
 
 def parents_of(person_id):
-    return PEOPLE[person_id].get("parents", [])
-
-
-def children_of(*parent_ids):
-    """Children whose parents are exactly these people, oldest first."""
-    wanted = set(parent_ids)
-    kids = [pid for pid, p in PEOPLE.items() if set(p.get("parents", [])) == wanted]
-    return sorted(kids, key=lambda pid: PEOPLE[pid]["born"] or 9999)
+    return _s().people[person_id].get("parents", [])
 
 
 def all_children_of(person_id):
-    kids = [pid for pid, p in PEOPLE.items() if person_id in p.get("parents", [])]
-    return sorted(kids, key=lambda pid: PEOPLE[pid]["born"] or 9999)
+    kids = [pid for pid, p in _s().people.items() if person_id in p.get("parents", [])]
+    return sorted(kids, key=lambda pid: _s().people[pid]["born"] or 9999)
 
 
 def siblings_of(person_id):
     mine = set(parents_of(person_id))
     if not mine:
         return []
-    return [pid for pid, p in PEOPLE.items()
+    return [pid for pid, p in _s().people.items()
             if pid != person_id and mine & set(p.get("parents", []))]
 
 
 def spouse_of(person_id):
-    return PEOPLE[person_id].get("spouse")
+    return _s().people[person_id].get("spouse")
 
 
 # ---------- Relationships ----------
@@ -163,33 +229,29 @@ WORDS = {
 ORDINALS = {2: "second", 3: "third", 4: "fourth", 5: "fifth"}
 TIMES = {1: "once", 2: "twice", 3: "three times"}
 
-# each person's ancestors, worked out once per request (cleared by refresh)
-_ANCESTORS = {}
-
-
 def _word(kind, person_id):
     male, female, neutral = WORDS[kind]
-    return {"m": male, "f": female}.get(PEOPLE[person_id]["sex"], neutral)
+    return {"m": male, "f": female}.get(_s().people[person_id]["sex"], neutral)
 
 
 def _side(parent_id):
-    sex = PEOPLE[parent_id]["sex"]
+    sex = _s().people[parent_id]["sex"]
     if sex in ("m", "f"):
         return "father's side" if sex == "m" else "mother's side"
-    return f"{PEOPLE[parent_id]['first']}'s side"
+    return f"{_s().people[parent_id]['first']}'s side"
 
 
 def _ancestors(person_id):
     """{ancestor: how many generations up}, starting with the person themselves at 0."""
-    if person_id not in _ANCESTORS:
+    if person_id not in _s().ancestors:
         found, level, generation = {}, [person_id], 0
         while level:
             for pid in level:
                 found.setdefault(pid, generation)
             level = [p for pid in level for p in parents_of(pid) if p not in found]
             generation += 1
-        _ANCESTORS[person_id] = found
-    return _ANCESTORS[person_id]
+        _s().ancestors[person_id] = found
+    return _s().ancestors[person_id]
 
 
 def _blood(from_id, to_id):
@@ -311,7 +373,7 @@ INVITE_RELATIONSHIPS = {
 
 def relation_to_viewer(person_id):
     """'Your grandmother · father's side', 'Your sister' or 'This is you'."""
-    word, side = relation(VIEWER_ID, person_id)
+    word, side = relation(_s().viewer_id, person_id)
     if word == "you":
         return "This is you"
     label = f"Your {word}" if word != "relative" else "Your relative"
@@ -323,16 +385,13 @@ def relation_to_viewer(person_id):
 VERBS = {"voice": "Told by", "text": "Written by", "photo": "Shared by", "record": "Narrated"}
 
 
-def get_story(story_id):
-    """A story with its people looked up and its byline worked out, or None."""
-    if story_id not in STORIES:
-        return None
-    s = dict(STORIES[story_id], id=story_id)
+def _build_story(story_id):
+    s = dict(_s().stories[story_id], id=story_id)
     s["subjects"] = [get_person(pid) for pid in s["subjects"]]
     s["main"] = s["subjects"][0]
     s["teller"] = get_person(s["teller"]) if s["teller"] else None
     s["verb"] = VERBS[s["type"]]
-    s["records"] = [dict(RECORDS[rid], id=rid) for rid in s.get("records", [])]
+    s["records"] = [dict(_s().records[rid], id=rid) for rid in s.get("records", [])]
 
     # "her daughter": how the teller is related to the main person
     s["teller_role"] = None
@@ -348,10 +407,43 @@ def get_story(story_id):
     return s
 
 
+def _story_index():
+    """Every story the viewer can see, built once per request, newest first,
+    with who each is about and who told it."""
+    s = _s()
+    if "stories" not in s.cache:
+        ids = sorted(s.stories, key=lambda sid: s.stories[sid]["added"], reverse=True)
+        ids = [sid for sid in ids if can_see_story(sid)]
+        built = {sid: _build_story(sid) for sid in ids}
+        about, told = {}, {}
+        for position, sid in enumerate(ids):
+            for person in built[sid]["subjects"]:
+                about.setdefault(person["id"], []).append(position)
+            if built[sid]["teller"]:
+                told.setdefault(built[sid]["teller"]["id"], []).append(position)
+        s.cache["stories"] = {"ids": ids, "built": built, "about": about, "told": told}
+    return s.cache["stories"]
+
+
+def _copies(index, positions):
+    """Fresh copies, so a page can add to a story without changing it for the rest of the request."""
+    return [dict(index["built"][index["ids"][i]]) for i in sorted(set(positions))]
+
+
+def get_story(story_id):
+    """A story with its people looked up and its byline worked out, or None."""
+    if story_id not in _s().stories:
+        return None
+    index = _story_index()
+    if story_id in index["built"]:
+        return dict(index["built"][story_id])
+    return _build_story(story_id)
+
+
 def all_stories():
     """Every story the viewer can see, newest first."""
-    ids = sorted(STORIES, key=lambda sid: STORIES[sid]["added"], reverse=True)
-    return [get_story(sid) for sid in ids if can_see_story(sid)]
+    index = _story_index()
+    return _copies(index, range(len(index["ids"])))
 
 
 STORY_TYPES = ["voice", "photo", "record", "text"]
@@ -362,7 +454,7 @@ def search_text(story):
     people = [p["name"] for p in story["subjects"]]
     if story["teller"]:
         people.append(story["teller"]["name"])
-    place = PLACES.get(story.get("place"))
+    place = _s().places.get(story.get("place"))
     words = [story["title"], *people, place["name"] if place else "",
              story.get("era") or "", str(story.get("year") or "")]
     return " ".join(w for w in words if w).lower()
@@ -378,22 +470,23 @@ def story_matches(story, story_type="", search=""):
 
 def other_versions(story_id):
     """The other tellings of the same story: the first one and every "Remember it differently?" reply."""
-    first = STORIES[story_id].get("reply_to") or story_id
+    first = _s().stories[story_id].get("reply_to") or story_id
     return [s for s in all_stories()
             if s["id"] != story_id and (s["id"] == first or s.get("reply_to") == first)]
 
 
 def stories_about(*person_ids):
-    wanted = set(person_ids)
-    return [s for s in all_stories() if wanted & {p["id"] for p in s["subjects"]}]
+    index = _story_index()
+    return _copies(index, [i for pid in person_ids for i in index["about"].get(pid, [])])
 
 
 def stories_told_by(person_id):
-    return [s for s in all_stories() if s["teller"] and s["teller"]["id"] == person_id]
+    index = _story_index()
+    return _copies(index, index["told"].get(person_id, []))
 
 
 def storytellers():
-    return {s["teller"]["id"] for s in all_stories() if s["teller"]}
+    return set(_story_index()["told"])
 
 
 # ---------- Relative profile ----------
@@ -421,15 +514,15 @@ def profile(person_id):
 
     # someone living on the tree who isn't on Branch Spoken yet can be invited
     invite = None
-    members_here = {m["person"] for m in MEMBERS if m["family"] in families_with(person_id)}
-    if person_id != VIEWER_ID and "died" not in PEOPLE[person_id] and person_id not in members_here:
-        word, _ = relation(VIEWER_ID, person_id)
+    members_here = {m["person"] for m in _s().members if m["family"] in families_with(person_id)}
+    if person_id != _s().viewer_id and "died" not in _s().people[person_id] and person_id not in members_here:
+        word, _ = relation(_s().viewer_id, person_id)
         invite = {"name": person["name"], "relationship": INVITE_RELATIONSHIPS.get(word, "other")}
 
     # suggest asking a living child (or the husband or wife) for a story
     ask = None
     for pid in all_children_of(person_id) + [spouse_of(person_id)]:
-        if pid and pid != VIEWER_ID and can_see(pid) and "died" not in PEOPLE[pid]:
+        if pid and pid != _s().viewer_id and can_see(pid) and "died" not in _s().people[pid]:
             asker = get_person(pid)
             word, _ = relation(person_id, pid)
             ask = {"person": asker, "text": f"{asker['first']} is {person['pronoun']} {word}. "
@@ -466,7 +559,7 @@ def profile(person_id):
 
 def line_title(person_id):
     """'The Millers', 'The Sullivans', 'The Holmes'."""
-    last = PEOPLE[person_id]["last"]
+    last = _s().people[person_id]["last"]
     return f"The {last}es" if last.endswith(("s", "x", "z", "ch", "sh")) else f"The {last}s"
 
 
@@ -486,14 +579,14 @@ def _layout(family_id):
 
     Returns (branches, meets, everyone drawn). A node is {"ids": [...], "children": [...]}.
     """
-    if family_id not in _LAYOUTS:
-        _LAYOUTS[family_id] = _work_out_layout(family_id)
-    return _LAYOUTS[family_id]
+    if family_id not in _s().layouts:
+        _s().layouts[family_id] = _work_out_layout(family_id)
+    return _s().layouts[family_id]
 
 
 def _work_out_layout(family_id):
-    family = FAMILIES[family_id]
-    roots = [b for b in family["branches"] if b["root"] in PEOPLE]
+    family = _s().families[family_id]
+    roots = [b for b in family["branches"] if b["root"] in _s().people]
     lines = {b["root"]: _descendants(b["root"]) for b in roots}
 
     def lines_of(pid):
@@ -501,16 +594,16 @@ def _work_out_layout(family_id):
 
     # couples whose two halves come from different lines
     couples = []
-    if family.get("meet") and all(pid in PEOPLE for pid in family["meet"]):
+    if family.get("meet") and all(pid in _s().people for pid in family["meet"]):
         couples.append(tuple(family["meet"]))
     for people in lines.values():
         for pid in people:
             spouse = spouse_of(pid)
-            if (spouse and spouse in PEOPLE and lines_of(spouse) and not lines_of(pid) & lines_of(spouse)
+            if (spouse and spouse in _s().people and lines_of(spouse) and not lines_of(pid) & lines_of(spouse)
                     and {pid, spouse} not in [set(c) for c in couples]):
                 couples.append((pid, spouse))
     # oldest generation first
-    couples.sort(key=lambda c: min(PEOPLE[p]["born"] or 9999 for p in c))
+    couples.sort(key=lambda c: min(_s().people[p]["born"] or 9999 for p in c))
     in_couple = {pid for c in couples for pid in c}
     drawn = set()
 
@@ -523,12 +616,12 @@ def _work_out_layout(family_id):
                 belongs_elsewhere = any(parents == set(c) and set(c) != set(ids) for c in couples)
                 if kid not in kids and kid not in drawn and not belongs_elsewhere:
                     kids.append(kid)
-        return sorted(kids, key=lambda pid: PEOPLE[pid]["born"] or 9999)
+        return sorted(kids, key=lambda pid: _s().people[pid]["born"] or 9999)
 
     def build(pid):
         ids = [pid]
         spouse = spouse_of(pid)
-        if spouse and spouse in PEOPLE and spouse not in drawn and pid not in in_couple:
+        if spouse and spouse in _s().people and spouse not in drawn and pid not in in_couple:
             ids.append(spouse)
         drawn.update(ids)
         return {"ids": ids, "children": [build(kid) for kid in kids_of(ids) if kid not in drawn]}
@@ -551,10 +644,10 @@ def _work_out_layout(family_id):
 
     # safety net: anyone joined to the tree who didn't fit above still gets drawn
     on_tree = set().union(*lines.values()) if lines else set()
-    on_tree |= {spouse_of(pid) for pid in on_tree if spouse_of(pid) in PEOPLE}
-    for pid in sorted(on_tree - drawn, key=lambda p: PEOPLE[p]["born"] or 9999):
+    on_tree |= {spouse_of(pid) for pid in on_tree if spouse_of(pid) in _s().people}
+    for pid in sorted(on_tree - drawn, key=lambda p: _s().people[p]["born"] or 9999):
         if pid not in drawn:
-            branches.append({"side": PEOPLE[pid]["side"], "root_id": pid, "root": build(pid)})
+            branches.append({"side": _s().people[pid]["side"], "root_id": pid, "root": build(pid)})
 
     return branches, meets, drawn
 
@@ -570,8 +663,8 @@ def _node(person_ids):
     return {
         "people": people,
         "years": years,
-        "story_count": len(stories_about(*person_ids)),
-        "is_viewer": VIEWER_ID in person_ids,
+        "story_count": len({i for pid in person_ids for i in _story_index()["about"].get(pid, [])}),
+        "is_viewer": _s().viewer_id in person_ids,
     }
 
 
@@ -583,7 +676,7 @@ def _decorate(node):
 
 
 def family_tree(family_id):
-    family = FAMILIES.get(family_id)
+    family = _s().families.get(family_id)
     if not family:
         return None
 
@@ -619,20 +712,41 @@ def family_tree(family_id):
         "meets": joins,
         "people_count": len(people),
         "story_count": len(stories),
-        "latest": stories[:3],
+        "latest": _latest_by_branch(stories, [b["root"] for b in branches] + meets),
     }
+
+
+def _ids_under(node):
+    return set(node["ids"]).union(*(_ids_under(child) for child in node["children"]))
+
+
+def _latest_by_branch(stories, nodes, count=3):
+    """The newest story from each branch of the tree, then the newest of the rest."""
+    latest = []
+    for node in nodes:
+        branch = _ids_under(node)
+        newest = next((s for s in stories if s not in latest and branch & {p["id"] for p in s["subjects"]}), None)
+        if newest:
+            latest.append(newest)
+    latest = sorted(latest, key=lambda s: s["added"], reverse=True)[:count]
+    latest += [s for s in stories if s not in latest][:count - len(latest)]
+    return latest
 
 
 def people_only_in(family_ids, leaving=None):
     """Who would be in no tree at all if these trees were deleted and `leaving`
-    gave up their memberships: the people to delete along with the trees."""
+    gave up their memberships: the people to delete along with the trees.
+
+    Looks at every tree on the site, not only the viewer's, so nobody who
+    belongs to another family is deleted."""
     def everyone(family_id):
         found = set(tree_people(family_id))
-        found |= {m["person"] for m in MEMBERS if m["family"] == family_id and m["person"] != leaving}
+        found |= {m["person"] for m in _s().members if m["family"] == family_id and m["person"] != leaving}
         return found
 
-    going = set().union(*(everyone(f) for f in family_ids)) if family_ids else set()
-    staying = set().union(*(everyone(f) for f in FAMILIES if f not in family_ids))
+    with using(load(family_ids=db.all_family_ids())):
+        going = set().union(*(everyone(f) for f in family_ids)) if family_ids else set()
+        staying = set().union(*(everyone(f) for f in _s().families if f not in family_ids))
     if leaving:
         going.add(leaving)
     return going - staying
@@ -642,17 +756,17 @@ def people_only_in(family_ids, leaving=None):
 
 def timeline():
     entries = []
-    for pid in PEOPLE:
-        if not can_see(pid) or not PEOPLE[pid]["born"]:
+    for pid in _s().people:
+        if not can_see(pid) or not _s().people[pid]["born"]:
             continue
         p = get_person(pid)
         entries.append({
             "year": p["born"], "side": p["side"], "title": f"{p['first']} is born",
             "url_person": pid,
-            "note": "That's you" if pid == VIEWER_ID else (p["birthplace"] or ""),
+            "note": "That's you" if pid == _s().viewer_id else (p["birthplace"] or ""),
         })
-    for event in EVENTS:
-        if event["family"] not in VIEWER_FAMILIES:
+    for event in _s().events:
+        if event["family"] not in _s().viewer_families:
             continue
         entry = dict(event, can_edit=can_tend(event["family"]))
         if event.get("story") and can_see_story(event["story"]):
@@ -670,11 +784,17 @@ def timeline():
 def timeline_sides():
     """The two family lines the timeline puts in columns, like [("sullivan", "Sullivan"), ("miller", "Miller")],
     or [] when everyone shares the middle (a family that hasn't split into lines)."""
+    if "sides" not in _s().cache:
+        _s().cache["sides"] = _work_out_sides()
+    return _s().cache["sides"]
+
+
+def _work_out_sides():
     sides = {}
-    for pid in VISIBLE:
-        side = PEOPLE[pid]["side"]
+    for pid in _s().visible:
+        side = _s().people[pid]["side"]
         if side != "both":
-            sides.setdefault(side, []).append(PEOPLE[pid]["last"])
+            sides.setdefault(side, []).append(_s().people[pid]["last"])
     if len(sides) != 2:
         return []
     # the left column is the line drawn second on the tree, as in the original design
@@ -703,8 +823,8 @@ def side_options():
 def places():
     result = []
     stories = all_stories()
-    for place_id, place in PLACES.items():
-        if place["family"] not in VIEWER_FAMILIES:
+    for place_id, place in _s().places.items():
+        if place["family"] not in _s().viewer_families:
             continue
         count = len([s for s in stories if s.get("place") == place_id])
         result.append(dict(place, id=place_id, story_count=count, pinned=place["lat"] is not None,
@@ -713,8 +833,8 @@ def places():
 
 
 def get_place(place_id):
-    place = PLACES.get(place_id)
-    if not place or place["family"] not in VIEWER_FAMILIES:
+    place = _s().places.get(place_id)
+    if not place or place["family"] not in _s().viewer_families:
         return None
     return dict(place, id=place_id)
 
@@ -728,10 +848,10 @@ def miles_between(a, b):
 
 def journeys():
     result = []
-    for j in JOURNEYS:
-        if j["family"] not in VIEWER_FAMILIES:
+    for j in _s().journeys:
+        if j["family"] not in _s().viewer_families:
             continue
-        start, end = PLACES[j["from"]], PLACES[j["to"]]
+        start, end = _s().places[j["from"]], _s().places[j["to"]]
         pinned = start["lat"] is not None and end["lat"] is not None
         result.append(dict(
             j, story=get_story(j["story"]) if j["story"] and can_see_story(j["story"]) else None,
@@ -746,7 +866,7 @@ def get_journey(journey_id):
 
 
 def get_event(event_id):
-    return next((dict(e) for e in EVENTS if e["id"] == event_id and e["family"] in VIEWER_FAMILIES), None)
+    return next((dict(e) for e in _s().events if e["id"] == event_id and e["family"] in _s().viewer_families), None)
 
 
 def map_summary():
@@ -775,13 +895,13 @@ def _ago(when):
 
 def members(family_id):
     result = []
-    for member in [m for m in MEMBERS if m["family"] == family_id]:
+    for member in [m for m in _s().members if m["family"] == family_id]:
         person = get_person(member["person"])
-        word, _ = relation(VIEWER_ID, person["id"])
+        word, _ = relation(_s().viewer_id, person["id"])
         told = stories_told_by(person["id"])
         if member["role"] == "pending" and member.get("invited_at"):
             inviter = member.get("invited_by")
-            by = "you" if inviter == VIEWER_ID else (PEOPLE[inviter]["first"] if inviter in PEOPLE else None)
+            by = "you" if inviter == _s().viewer_id else (_s().people[inviter]["first"] if inviter in _s().people else None)
             detail = f"invited {_ago(member['invited_at'])}" + (f" by {by}" if by else "")
         elif member.get("note"):
             detail = member["note"]
@@ -798,9 +918,16 @@ def members(family_id):
 
 
 def invite(family_id):
-    """What the join page shows once an invite code is found."""
-    family = FAMILIES[family_id]
-    keeper = next((m["person"] for m in MEMBERS
+    """What the join page shows once an invite code is found, from a tree the viewer isn't in yet:
+    who started it and how big it is, nothing more."""
+    preview = FamilyState(db.load_family_data([family_id]), viewer_roles={family_id: "storyteller"})
+    with using(preview):
+        return _invite(family_id)
+
+
+def _invite(family_id):
+    family = _s().families[family_id]
+    keeper = next((m["person"] for m in _s().members
                    if m["family"] == family_id and m["role"] == "keeper"), None)
     tree = family_tree(family_id)
     return {
@@ -813,9 +940,10 @@ def invite(family_id):
 
 # ---------- Archive ----------
 
-def archive_items():
-    return [dict(record, id=rid) for rid, record in RECORDS.items()
-            if record["family"] in VIEWER_FAMILIES]
+def archive_items(family_id=None):
+    """The shoebox: every tree the viewer is in, or just one."""
+    return [dict(record, id=rid) for rid, record in _s().records.items()
+            if record["family"] in _s().viewer_families and (family_id is None or record["family"] == family_id)]
 
 
 def archive_counts():
@@ -831,8 +959,8 @@ def stories_in(family_id):
 
 
 def can_see_record(record_id):
-    record = RECORDS.get(record_id)
-    return bool(record) and record["family"] in VIEWER_FAMILIES
+    record = _s().records.get(record_id)
+    return bool(record) and record["family"] in _s().viewer_families
 
 
 def get_record(record_id):
@@ -862,11 +990,11 @@ def waiting_record():
 def storyteller_options():
     """Living relatives who could be recorded, closest first, then 'me'."""
     options = []
-    for pid in PEOPLE:
-        if pid == VIEWER_ID or not can_see(pid) or "died" in PEOPLE[pid]:
+    for pid in _s().people:
+        if pid == _s().viewer_id or not can_see(pid) or "died" in _s().people[pid]:
             continue
         person = get_person(pid)
-        word, _ = relation(VIEWER_ID, pid)
+        word, _ = relation(_s().viewer_id, pid)
         options.append({"person": person, "relation": word})
     order = ["grandfather", "grandmother", "father", "mother", "aunt", "uncle"]
     options.sort(key=lambda o: order.index(o["relation"]) if o["relation"] in order else len(order))
@@ -875,11 +1003,11 @@ def storyteller_options():
 
 def questions(family_id=None):
     """The recorder's interview questions: the tree's own list, or the ones every tree starts with."""
-    own = FAMILY_QUESTIONS.get(family_id)
-    return [q["text"] for q in own] if own else QUESTIONS
+    own = _s().family_questions.get(family_id)
+    return [q["text"] for q in own] if own else _s().questions
 
 
 def family_questions(family_id):
     """The questions as the Keeper edits them, with ids once the tree has its own list."""
-    own = FAMILY_QUESTIONS.get(family_id)
-    return own if own else [{"id": None, "text": text} for text in QUESTIONS]
+    own = _s().family_questions.get(family_id)
+    return own if own else [{"id": None, "text": text} for text in _s().questions]

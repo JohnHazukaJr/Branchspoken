@@ -92,3 +92,12 @@ CREATE TABLE IF NOT EXISTS family_questions (
     position  INTEGER NOT NULL,
     text      TEXT NOT NULL
 );
+
+
+-- ---------- Invite links that only work for the person they were sent to ----------
+-- Before, anyone with the tree's code could take a pending spot by typing that name.
+
+ALTER TABLE members ADD COLUMN IF NOT EXISTS invite_token TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS members_invite_token_key ON members (invite_token);
+UPDATE members SET invite_token = replace(gen_random_uuid()::text, '-', '')
+WHERE role = 'pending' AND invite_token IS NULL;

@@ -18,7 +18,7 @@
         <h1>Stories from {{ place.short }}</h1>
         <p class="meta"><a href="{{ url_for('stories') }}">See all {{ total }} stories</a></p>
       {% else %}
-        <h1>{{ total }} stories, {{ teller_count }} storytellers</h1>
+        <h1>{{ total|count("story", "stories") }}, {{ teller_count|count("storyteller") }}</h1>
       {% endif %}
     </header>
 

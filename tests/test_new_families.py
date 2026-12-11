@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from conftest import eyebrow, page, sign_in
+from conftest import eyebrow, page, sent_invite, sign_in
 from test_relatives import add, new_id
 
 
@@ -65,9 +65,10 @@ def test_in_laws_and_the_next_generation(stranger, lunds):
 
 
 def test_inviting_someone_already_on_the_tree(stranger, client, lunds):
-    stranger.post("/family", data={"name": "Erik Lund", "relationship": "parent", "contact": "erik@example.com"})
-    code = re.search(r"LUND-[A-Z0-9]{4}-[A-Z0-9]{4}", page(stranger.get("/family"))).group(0)
-    client.post("/join", data={"code": code, "first_name": "Erik", "last_name": "Lund",
+    sent = stranger.post("/family", data={"name": "Erik Lund", "relationship": "parent",
+                                          "contact": "erik@example.com"})
+    code, token, _ = sent_invite(stranger.get(sent.headers["Location"]))
+    client.post("/join", data={"code": code, "invite": token, "first_name": "Erik", "last_name": "Lund",
                                "email": "erik@example.com", "password": "long-enough-1"})
 
     # Erik took his own place on the tree instead of arriving as a stranger
@@ -88,11 +89,13 @@ def test_profiles_offer_to_invite_living_relatives(stranger, lunds):
 def test_joining_a_second_tree_with_the_same_account(stranger, daniel):
     # Rosa already put Daniel on her tree as her husband
     placeholder = new_id(add(stranger, "rosa", "spouse", first_name="Daniel", last_name="Miller", sex="m"))
-    stranger.post("/family", data={"name": "Daniel Miller", "relationship": "other", "contact": "daniel@example.com"})
-    code = re.search(r"LUND-[A-Z0-9]{4}-[A-Z0-9]{4}", page(stranger.get("/family"))).group(0)
+    sent = stranger.post("/family", data={"name": "Daniel Miller", "relationship": "other",
+                                          "contact": "daniel@example.com"})
+    code, token, link = sent_invite(stranger.get(sent.headers["Location"]))
 
-    assert "Join The Lund Family as Daniel Miller" in page(daniel.get(f"/join?code={code}"))
-    assert daniel.post("/join", data={"code": code}).headers["Location"] == "/tree"
+    joining = page(daniel.get(link))
+    assert "Join The Lund Family as Daniel Miller" in joining and "saved a spot for Daniel Miller" in joining
+    assert daniel.post("/join", data={"code": code, "invite": token}).headers["Location"] == "/tree"
 
     # one Daniel, in both trees, married to Rosa, still Thomas's son
     assert stranger.get(f"/relatives/{placeholder}").status_code == 404

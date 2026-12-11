@@ -1,9 +1,24 @@
+{# each tab stays lit on the pages under it: "page" on the tab's own page, "true" further in #}
+{% set sections = {
+  "tree": ["tree", "relative", "listen", "add_relative", "edit_relative", "remove_relative",
+           "timeline", "add_event", "edit_event", "delete_event"],
+  "stories": ["stories", "story", "edit_story", "delete_story",
+              "archive", "record", "scan", "edit_record", "delete_record"],
+  "add_memory": ["add_memory", "write"],
+  "family_map": ["family_map", "add_place", "edit_place", "delete_place",
+                 "add_journey", "edit_journey", "delete_journey"],
+  "family": ["family", "account"],
+} %}
+{% macro current(tab) -%}
+  {%- if request.endpoint == tab %} aria-current="page"
+  {%- elif request.endpoint in sections[tab] %} aria-current="true"{% endif -%}
+{%- endmacro %}
 <nav aria-label="Main">
     <ul>
-      <li><a href="{{ url_for('tree') }}"{% if request.endpoint == 'tree' %} aria-current="page"{% endif %}>Tree</a></li>
-      <li><a href="{{ url_for('stories') }}"{% if request.endpoint == 'stories' %} aria-current="page"{% endif %}>Stories</a></li>
-      <li><a href="{{ url_for('add_memory') }}">Add a memory</a></li>
-      <li><a href="{{ url_for('family_map') }}"{% if request.endpoint == 'family_map' %} aria-current="page"{% endif %}>Map</a></li>
-      <li><a href="{{ url_for('family') }}"{% if request.endpoint == 'family' %} aria-current="page"{% endif %}>Family</a></li>
+      <li><a href="{{ url_for('tree') }}"{{ current('tree') }}>Tree</a></li>
+      <li><a href="{{ url_for('stories') }}"{{ current('stories') }}>Stories</a></li>
+      <li><a href="{{ url_for('add_memory') }}"{{ current('add_memory') }}>Add a memory</a></li>
+      <li><a href="{{ url_for('family_map') }}"{{ current('family_map') }}>Map</a></li>
+      <li><a href="{{ url_for('family') }}"{{ current('family') }}>Family</a></li>
     </ul>
   </nav>

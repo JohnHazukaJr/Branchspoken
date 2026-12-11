@@ -82,3 +82,51 @@ def test_deleting_removes_the_uploaded_recording(daniel, app):
 
     daniel.post("/stories/the-ice-storm/delete")
     assert list(memories.UPLOAD_DIR.iterdir()) == []
+
+
+WAV = b"RIFF\x24\x00\x00\x00WAVEfmt " + b"\x00" * 32
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def test_a_rolled_back_delete_keeps_the_recording(daniel, app):
+    import db
+    import memories
+    daniel.post("/add-memory", data={"storyteller": "me", "title": "The ice storm", "about": ["henry"],
+                                     "audio": (io.BytesIO(WAV), "storm.wav")}, content_type="multipart/form-data")
+    with app.test_request_context():
+        memories.delete_story_with(db.get_db().cursor(), "the-ice-storm")
+        # something goes wrong before the change is saved
+        app.do_teardown_appcontext(RuntimeError("boom"))
+    assert len(list(memories.UPLOAD_DIR.iterdir())) == 1
+    assert daniel.get("/stories/the-ice-storm").status_code == 200
+
+
+def test_a_form_problem_leaves_no_stray_files(thomas, app):
+    import memories
+    # the photo is fine, the "recording" isn't, so nothing is saved
+    response = thomas.post("/stories/ruths-first-winter/edit", data={
+        "title": "Ruth's first winter", "story": "Snow.", "about": ["ruth"],
+        "photo": (io.BytesIO(PNG), "snow.png"), "audio": (io.BytesIO(b"not audio" * 4), "x.wav")},
+        content_type="multipart/form-data")
+    assert "isn't an audio file" in form_error(response)
+    assert not memories.UPLOAD_DIR.exists() or list(memories.UPLOAD_DIR.iterdir()) == []
+
+
+def test_story_years_cant_be_in_the_future(daniel):
+    response = write(daniel, when="Summer of 2099")
+    story = page(daniel.get(response.headers["Location"]))
+    assert "2099" in story      # what they typed is kept, but it isn't put on the timeline as a year
+    import memories
+    assert memories._when({"when": "Summer of 2099"}) == ("Summer of 2099", None)
+    assert memories._when({"when": "Winter of 1952"}) == ("Winter of 1952", 1952)
+
+
+def test_unused_kept_recordings_are_cleaned_up(daniel, app):
+    import memories
+    # first try has no title, so the recording is kept for the next one
+    daniel.post("/add-memory", data={"storyteller": "me", "about": ["henry"],
+                                     "audio": (io.BytesIO(WAV), "a.wav")}, content_type="multipart/form-data")
+    # second try sends a different recording and works
+    daniel.post("/add-memory", data={"storyteller": "me", "title": "Storm", "about": ["henry"],
+                                     "audio": (io.BytesIO(WAV), "b.wav")}, content_type="multipart/form-data")
+    assert len(list(memories.UPLOAD_DIR.iterdir())) == 1

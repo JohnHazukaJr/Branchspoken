@@ -5,7 +5,7 @@ import re
 import pytest
 
 from app import limiter
-from conftest import page
+from conftest import PASSWORD, page
 
 
 @pytest.fixture
@@ -63,3 +63,48 @@ def test_only_the_sender_or_keeper_can_cancel_an_invite(daniel, thomas):
     assert daniel.post("/family/invites/patrick/cancel").status_code == 404
     assert thomas.post("/family/invites/patrick/cancel").status_code == 302
     assert "Patrick Sullivan" not in page(thomas.get("/family"))
+
+
+@pytest.mark.parametrize("target", ["/\\evil.example", "//evil.example", "https://evil.example/", "/\\/evil.example",
+                                    "javascript:alert(1)", "/\t/evil.example"])
+def test_signing_in_never_sends_people_off_the_site(client, target):
+    response = client.post("/login", data={"email": "daniel@example.com", "password": PASSWORD, "next": target})
+    assert response.headers["Location"] == "/tree"
+
+
+def test_signing_in_returns_to_the_page_asked_for(client):
+    response = client.post("/login", data={"email": "daniel@example.com", "password": PASSWORD,
+                                           "next": "/relatives/ruth"})
+    assert response.headers["Location"] == "/relatives/ruth"
+
+
+def test_stories_only_tag_people_from_their_own_tree(daniel):
+    # Ruth is on the Miller tree, not the Sullivan one
+    daniel.get("/tree?family=sullivan")
+    assert 'id="about-ruth"' not in page(daniel.get("/write"))
+    assert 'id="about-henry"' in page(daniel.get("/write"))
+    response = daniel.post("/write", data={"title": "Grandpa's garden", "story": "Tomatoes everywhere.",
+                                           "about": ["henry", "ruth"]})
+    story = page(daniel.get(response.headers["Location"]))
+    assert "Henry" in story and "Ruth" not in story
+
+
+def test_spreadsheets_never_run_names_as_formulas():
+    import export
+    assert export._cells(["=HYPERLINK(\"x\")", "+1", "-1", "@SUM(A1)", "Ruth", 1912]) == \
+        ["'=HYPERLINK(\"x\")", "'+1", "'-1", "'@SUM(A1)", "Ruth", 1912]
+
+
+def test_each_request_reads_only_the_viewers_trees(app, stranger):
+    import family as fam
+    with app.test_request_context():
+        state = fam.refresh("rosa")
+        assert set(state.families) == {"the-lund-family"}
+        assert "ruth" not in state.people and not state.stories
+        state = fam.refresh(None)
+        assert not state.people and not state.families
+
+
+def test_https_pages_ask_browsers_to_stay_on_https(client):
+    assert "Strict-Transport-Security" in client.get("/", base_url="https://localhost").headers
+    assert "Strict-Transport-Security" not in client.get("/").headers

@@ -240,7 +240,7 @@ They cover a brand-new empty site, signing up and in, account settings, the top 
 
 `render.yaml` describes the whole setup (the web service, its disk for uploads, and the database), so on Render you can choose **New > Blueprint**, pick this repository, and fill in the email settings when it asks. To set it up by hand instead:
 
-The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which listens on Render's `PORT` and runs `WEB_CONCURRENCY` workers (2 if it's not set), one request at a time each. Set these environment variables on the web service:
+The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which listens on Render's `PORT` and runs `WEB_CONCURRENCY` workers (2 if it's not set) with `THREADS` threads each (4 if it's not set), so a slow upload doesn't hold up other visitors. Set these environment variables on the web service:
 
 | Setting | Value |
 | --- | --- |
@@ -249,7 +249,7 @@ The start command is `gunicorn app:app`. It reads `gunicorn.conf.py`, which list
 | `SESSION_COOKIE_SECURE` | `1` (Render serves the site over HTTPS) |
 | `TRUST_PROXY` | `1`, so rate limits see each visitor's own address and emailed links start with `https://` |
 | `UPLOAD_DIR` | A folder on a persistent disk, e.g. `/var/data/uploads` |
-| `DB_POOL_SIZE` | Optional. Database connections each worker keeps open (4 if it's not set). Workers × this has to stay under the database's connection limit |
+| `DB_POOL_SIZE` | Optional. Database connections each worker keeps open (4 if it's not set, one per thread). Workers × this has to stay under the database's connection limit |
 | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` | An email account that can send over SMTP, for password reset links and invites |
 
 **Uploads need a persistent disk.** A Render web service's own files are wiped on every deploy and restart, so recordings and photos saved there disappear. Add a disk to the service (Render calls it a persistent disk, mounted at e.g. `/var/data`) and point `UPLOAD_DIR` at a folder on it. If the site runs with `SESSION_COOKIE_SECURE` on and `UPLOAD_DIR` isn't set, it logs a warning at startup. To check it, upload a photo, use Manual Deploy > Restart service, and open the photo again. Render backs up the disk daily, and families can download their own copy at any time from the Family page.

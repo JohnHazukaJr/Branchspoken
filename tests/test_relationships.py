@@ -64,13 +64,12 @@ FAMILY = {
 
 
 @pytest.fixture
-def made_up(monkeypatch):
+def made_up(app):
     people = {pid: {"first": pid.title(), "last": "Test", "sex": sex, "side": "both", "born": None,
                     "parents": parents, **({"spouse": spouse} if spouse else {})}
               for pid, (sex, parents, spouse) in FAMILY.items()}
-    monkeypatch.setattr(fam, "PEOPLE", people)
-    monkeypatch.setattr(fam, "_ANCESTORS", {})
-    return fam
+    with app.app_context(), fam.using(fam.FamilyState({"people": people})):
+        yield fam
 
 
 @pytest.mark.parametrize("from_id, to_id, expected", [

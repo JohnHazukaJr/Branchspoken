@@ -1,16 +1,16 @@
 // The account menu at the top of every page: close it on Escape or a click elsewhere.
-document.addEventListener("DOMContentLoaded", () => {
-  const menu = document.querySelector(".account-menu");
-  if (!menu) return;
 
-  document.addEventListener("click", (event) => {
-    if (menu.open && !menu.contains(event.target)) menu.open = false;
+const accountMenu = document.querySelector('.account-menu');
+
+if (accountMenu) {
+  document.addEventListener('click', (event) => {
+    if (accountMenu.open && !accountMenu.contains(event.target)) accountMenu.open = false;
   });
 
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && menu.open) {
-      menu.open = false;
-      menu.querySelector("summary").focus();
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && accountMenu.open) {
+      accountMenu.open = false;
+      accountMenu.querySelector('summary').focus();
     }
   });
-});
+}
