@@ -8,31 +8,6 @@
   <script src="{{ url_for('static', filename='js/tree.js') }}" defer></script>
 {% endblock %}
 
-{# one person or couple on the tree #}
-{% macro node(n, tag="div", extra="") %}
-  <{{ tag }} class="node{% if n.people|length == 2 %} couple{% endif %}{% if n.is_viewer %} you{% endif %}{{ extra }}">
-    <span class="names">
-      {%- for p in n.people -%}
-        {% if not loop.first %} &amp; {% endif %}<a href="{{ url_for('relative', person_id=p.id) }}">{% if g.viewer and p.id == g.viewer.id %}You &middot; {% endif %}{{ p.first }}</a>
-      {%- endfor -%}
-    </span>
-    <span class="years">{{ n.years }}</span>
-    {% if n.story_count %}<span class="count">{{ n.story_count|count("story", "stories") }}</span>{% endif %}
-  </{{ tag }}>
-{% endmacro %}
-
-{# a node and everyone below it #}
-{% macro branch(n) %}
-  <li>
-    {{ node(n) }}
-    {% if n.children %}
-      <ul>
-        {% for child in n.children %}{{ branch(child) }}{% endfor %}
-      </ul>
-    {% endif %}
-  </li>
-{% endmacro %}
-
 {% block content %}
 
   <header class="app-header">
@@ -56,27 +31,69 @@
     <section aria-labelledby="tree-heading">
       <h2 class="visually-hidden" id="tree-heading">Family tree</h2>
 
-      {% for b in tree.branches %}
-        {# lines alternate blue and green #}
-        <section class="branch branch-line-{{ 'a' if loop.index is odd else 'b' }}" aria-labelledby="branch-{{ loop.index }}">
-          <h3 id="branch-{{ loop.index }}">{{ b.title }}</h3>
-          <ul class="tree">
-            {{ branch(b.root) }}
-          </ul>
-        </section>
-      {% endfor %}
+      {% set d = tree.drawing %}
+      {% if d %}
+        {# scrolls sideways on a phone once the family is too wide to fit #}
+        <div class="tree-scroll">
+          <div class="tree-drawing" style="--people: {{ d.people_wide }}; --slot: {{ d.slot }}%; aspect-ratio: {{ d.width }} / {{ d.height }};">
 
-      {% for m in tree.meets %}
-        <section class="branch branch-meet" aria-labelledby="meet-{{ loop.index }}">
-          <h3 id="meet-{{ loop.index }}">{{ m.title }}</h3>
-          {{ node(m.couple, tag="p", extra=" meet") }}
-          {% if m.couple.children %}
-            <ul class="tree joined">
-              {% for child in m.couple.children %}{{ branch(child) }}{% endfor %}
-            </ul>
-          {% endif %}
-        </section>
-      {% endfor %}
+            <svg viewBox="0 0 {{ d.width }} {{ d.height }}" aria-hidden="true" focusable="false">
+              <defs>
+                {% for line in ["a", "b", "meet"] %}
+                  <radialGradient id="glow-{{ line }}">
+                    <stop offset="0" class="glow-stop line-{{ line }}" stop-opacity="0.2"/>
+                    <stop offset="1" class="glow-stop line-{{ line }}" stop-opacity="0"/>
+                  </radialGradient>
+                {% endfor %}
+                <path id="leaf" d="M0 0C4 -7 13 -9 21 -1.5C13 4.5 5 5 0 0Z"/>
+              </defs>
+              {% for glow in d.glows %}
+                <ellipse fill="url(#glow-{{ glow.line }})" cx="{{ glow.cx }}" cy="{{ glow.cy }}" rx="{{ glow.rx }}" ry="{{ glow.ry }}"/>
+              {% endfor %}
+              {% for limb in d.limbs %}
+                <path class="limb line-{{ limb.line }}" d="{{ limb.d }}" stroke-width="{{ limb.width }}"/>
+              {% endfor %}
+              {% for bond in d.bonds %}
+                <line class="limb line-{{ bond.line }}" x1="{{ bond.x1 }}" y1="{{ bond.y }}" x2="{{ bond.x2 }}" y2="{{ bond.y }}" stroke-width="3"/>
+              {% endfor %}
+              {% for limb in d.limbs + d.bonds %}
+                {% for leaf in limb.leaves %}
+                  <use href="#leaf" class="leaf line-{{ limb.line }}" transform="translate({{ leaf.x }} {{ leaf.y }}) rotate({{ leaf.angle }})"/>
+                {% endfor %}
+              {% endfor %}
+            </svg>
+
+            {% for b in tree.branches %}
+              <div class="line-name line-{{ 'a' if loop.index is odd else 'b' }}" style="left: {{ b.left }}%; top: {{ b.top }}%;">
+                <h3 id="branch-{{ loop.index }}">{{ b.title }}</h3>
+              </div>
+            {% endfor %}
+
+            {% for n in d.nodes %}
+              <div class="node{% if n.people|length == 2 %} couple{% endif %}" style="left: {{ n.left }}%; top: {{ n.top }}%;">
+                {% for p in n.people %}
+                  <a class="person line-{{ p.line }}{% if p.is_viewer %} you{% endif %}" href="{{ url_for('relative', person_id=p.id) }}"
+                     aria-label="{% if p.is_viewer %}You, {% endif %}{{ p.name }}{% if p.years %}, {{ p.years }}{% endif %}, {{ p.stories|count('story', 'stories') }}">
+                    <span class="avatar" aria-hidden="true">
+                      {%- if p.photo and p.photo|media_exists %}<img src="{{ p.photo|media_url }}" alt="">{% else %}{{ p.initials }}{% endif -%}
+                      {%- if p.stories %}<span class="badge">{{ p.stories }}</span>{% endif -%}
+                    </span>
+                    <span class="name" aria-hidden="true">{% if p.is_viewer %}You &middot; {% endif %}{{ p.first }}</span>
+                    {% if p.years %}<span class="years" aria-hidden="true">{{ p.years }}</span>{% endif %}
+                  </a>
+                {% endfor %}
+                {% if n.join %}
+                  <div class="meet-name">
+                    <h3 id="meet-{{ n.unit + 1 }}">{{ n.join.title }}</h3>
+                    {% if n.join.couple.years.startswith("married") %}<p>{{ n.join.couple.years }}</p>{% endif %}
+                  </div>
+                {% endif %}
+              </div>
+            {% endfor %}
+
+          </div>
+        </div>
+      {% endif %}
 
       {% if waiting %}
         <aside class="prompt" aria-labelledby="waiting-heading">
@@ -100,7 +117,7 @@
         </aside>
       {% endif %}
 
-      <p class="tree-hint">Each leaf is a story.</p>
+      <p class="tree-hint">Each leaf is a story. The number on each picture is how many are about them.</p>
       <a class="see-all" href="{{ url_for('timeline') }}">See the family timeline</a>
     </section>
 

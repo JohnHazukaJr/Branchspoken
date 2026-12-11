@@ -25,3 +25,12 @@ if (familyPicker) {
     }
   });
 }
+
+// On a phone a big family is wider than the screen: start with you in the middle.
+const treeScroll = document.querySelector('.tree-scroll');
+const you = treeScroll && treeScroll.querySelector('.you');
+
+if (you && treeScroll.scrollWidth > treeScroll.clientWidth) {
+  const middle = you.getBoundingClientRect().left + you.offsetWidth / 2 - treeScroll.getBoundingClientRect().left;
+  treeScroll.scrollLeft += middle - treeScroll.clientWidth / 2;
+}

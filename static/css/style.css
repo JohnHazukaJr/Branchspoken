@@ -42,7 +42,6 @@
   --radius: 1rem;
   --gutter: 1.25rem;
   --column: 30rem;
-  --stem: 3px;
 }
 
 
@@ -653,267 +652,214 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   color: var(--cream);
 }
 
-/* one family line */
-.branch {
-  --branch: var(--ink);
+/* the tree: one drawing, a row for each generation (see tree_drawing in family.py) */
+.tree-scroll {
+  margin: 0.5rem calc(var(--gutter) * -1) 0;
+  padding: 0 var(--gutter);
+  overflow-x: auto;
+}
+
+.tree-drawing {
   position: relative;
-  margin: 1rem -0.5rem;
-  padding: 1.5rem 0.25rem 1.75rem;
-  border-radius: 1.5rem;
-  /* soft glow behind each family */
-  background: radial-gradient(ellipse 75% 60% at 50% 45%, color-mix(in srgb, var(--branch) 16%, transparent), transparent 75%);
+  /* shrinks to fit a phone, but not so far that names stop fitting; then it scrolls */
+  width: clamp(calc(var(--people) * 5.25rem), 100%, calc(var(--people) * 7.5rem));
+  margin: 0 auto;
 }
 
-/* family lines alternate blue and green in the order they're drawn */
-.branch-line-a { --branch: var(--blue); }
-.branch-line-b { --branch: var(--green); }
-.branch-meet { --branch: var(--terracotta); }
-
-.branch h3 {
-  margin-bottom: 1.25rem;
-  font-size: 1.35rem;
-  font-style: italic;
-  text-align: center;
-  color: var(--branch);
+.tree-drawing svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-/* the branches: each list flows down into its children */
-.tree,
-.tree ul {
-  display: flex;
-  justify-content: center;
+/* family lines alternate blue and green in the order they're drawn, and turn terracotta where they meet */
+.line-a { --line-color: var(--blue); --line-tint: var(--sky); }
+.line-b { --line-color: var(--green); --line-tint: var(--mint); }
+.line-meet { --line-color: var(--terracotta); --line-tint: var(--peach); }
+
+.limb {
+  fill: none;
+  stroke: var(--line-color);
+  stroke-linecap: round;
+}
+
+.leaf {
+  fill: var(--line-color);
+  stroke: var(--cream);
+  stroke-width: 0.75;
+}
+
+.glow-stop {
+  stop-color: var(--line-color);
+}
+
+.line-name {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 0.75rem));
+  white-space: nowrap;
+}
+
+.line-name h3 {
   margin: 0;
-  padding: 0;
-  list-style: none;
+  font-size: 1.3rem;
+  font-style: italic;
+  color: var(--line-color);
 }
 
-.tree ul {
-  position: relative;
-  padding-top: 1.5rem;
-}
-
-/* stem down from a parent */
-.tree ul::before {
-  content: "";
+/* one person or couple */
+.node {
   position: absolute;
-  top: 0;
-  left: 50%;
-  height: 1.5rem;
-  margin-left: calc(var(--stem) / -2);
-  border-left: var(--stem) solid var(--branch);
+  display: flex;
+  width: var(--slot);
+  transform: translateX(-50%);
 }
 
-/* a leaf on every stem */
-.tree ul::after {
-  content: "";
-  position: absolute;
-  top: 0.3rem;
-  left: 50%;
-  width: 0.75rem;
-  height: 0.75rem;
-  margin-left: 2px;
-  border-radius: 0 100% 0 100%;
-  background: var(--branch);
-  opacity: 0.8;
+.node.couple {
+  width: calc(var(--slot) * 2);
 }
 
-.tree li {
-  position: relative;
+.person {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
   align-items: center;
+  gap: 0.3rem;
   min-width: 0;
-  padding: 1.5rem 0.25rem 0;
-}
-
-.tree > li,
-.tree li:only-child {
-  padding-top: 0;
-}
-
-/* the curved fork between brothers and sisters */
-.tree li::before,
-.tree li::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  width: 50%;
-  height: 1.5rem;
-  border-top: var(--stem) solid var(--branch);
-}
-
-.tree li::before {
-  right: 50%;
-}
-
-.tree li::after {
-  left: 50%;
-  margin-left: calc(var(--stem) / -2);
-  border-left: var(--stem) solid var(--branch);
-}
-
-.tree li:first-child::before,
-.tree li:last-child::after {
-  border: 0;
-}
-
-.tree li:last-child::before {
-  border-right: var(--stem) solid var(--branch);
-  border-top-right-radius: 1rem;
-}
-
-.tree li:first-child::after {
-  border-top-left-radius: 1rem;
-}
-
-.tree li:only-child::before,
-.tree li:only-child::after,
-.tree > li::before,
-.tree > li::after {
-  display: none;
-}
-
-/* one person (or couple) on the tree */
-.node {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.2rem;
-  margin: 0;
-  font-size: 0.85rem;
-  line-height: 1.25;
-  text-align: center;
-}
-
-/* photo circle */
-.node::before {
-  content: "";
-  width: 3.25rem;
-  height: 3.25rem;
-  margin-bottom: 0.35rem;
-  border: 3px solid var(--branch);
-  border-radius: 50%;
-  background: var(--hatch);
-  box-shadow: 0 0 0 3px var(--cream);
-}
-
-/* couples get two overlapping circles */
-.couple::before {
-  transform: translateX(-0.9rem);
-  box-shadow:
-    0 0 0 3px var(--cream),
-    1.8rem 0 0 -3px var(--hatch-fill),
-    1.8rem 0 0 0 var(--branch);
-}
-
-/* where two family lines meet: one partner from each */
-.meet::before {
-  border-color: var(--blue);
-  box-shadow:
-    0 0 0 3px var(--cream),
-    1.8rem 0 0 -3px var(--hatch-fill),
-    1.8rem 0 0 0 var(--green);
-}
-
-.you::before {
-  width: 4rem;
-  height: 4rem;
-  border-color: var(--ink);
-}
-
-.names {
-  padding: 0.15rem 0.6rem;
-  border-radius: 999px;
-  background: var(--paper);
-  box-shadow: 0 1px 2px rgb(43 38 34 / 0.1);
-}
-
-.node a {
-  font-weight: 600;
   color: var(--ink);
   text-decoration: none;
 }
 
-.node a:hover {
-  color: var(--branch);
-  text-decoration: underline;
+.avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3.6rem;
+  height: 3.6rem;
+  border: 3px solid var(--line-color);
+  border-radius: 50%;
+  background: var(--line-tint);
+  box-shadow: 0 0 0 4px var(--cream), 0 6px 16px rgb(43 38 34 / 0.16);
+  font: 500 1.15rem var(--serif);
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+  transition: transform 0.15s ease;
 }
 
-.you .names {
+.avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* how many stories are about them */
+.badge {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.5rem;
+  min-width: 1.4rem;
+  height: 1.4rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
   background: var(--ink);
-}
-
-.you .names a,
-.you .names a:hover {
+  box-shadow: 0 0 0 2px var(--cream);
+  font: 600 0.7rem/1.4rem var(--sans);
   color: var(--cream);
+  text-align: center;
 }
 
-.years {
-  font-size: 0.75rem;
+.person .name {
+  max-width: 100%;
+  padding: 0.15rem 0.6rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: 0 1px 3px rgb(43 38 34 / 0.14);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.person .years {
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--cream);
+  font-size: 0.72rem;
   color: var(--muted);
 }
 
-.count {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
+.person:hover .avatar,
+.person:focus-visible .avatar {
+  transform: scale(1.06);
+}
+
+.person:hover .name {
+  color: var(--line-color);
+}
+
+.person:focus-visible {
+  outline: none;
+}
+
+.person:focus-visible .avatar {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.you .avatar {
+  width: 4.1rem;
+  height: 4.1rem;
+  margin-top: -0.25rem;
+  border-color: var(--ink);
+}
+
+.you .name {
+  max-width: none;
+  overflow: visible;
+  background: var(--ink);
+  color: var(--cream);
+}
+
+.person.you:hover .name {
+  color: var(--cream);
+}
+
+/* where two family lines meet, written on the stem below the couple */
+.meet-name {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+  padding: 0.15rem 0.75rem;
+  border-radius: 999px;
+  background: var(--cream);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.meet-name h3 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-style: italic;
+  color: var(--terracotta);
+}
+
+.meet-name p {
+  margin: 0;
   font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--branch);
+  color: var(--muted);
 }
 
-.count::before {
-  content: "";
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 0 100% 0 100%;
-  background: currentColor;
-}
-
-/* the two family lines come down and twist together */
-.branch-meet::before {
-  content: "";
-  position: absolute;
-  top: -1.25rem;
-  left: 50%;
-  width: 3rem;
-  height: 2.25rem;
-  margin-left: -1.5rem;
-  border-left: var(--stem) solid var(--blue);
-  border-right: var(--stem) solid var(--green);
-  border-bottom: var(--stem) solid var(--terracotta);
-  border-radius: 0 0 1.5rem 1.5rem;
-}
-
-.tree.joined {
-  position: relative;
-  padding-top: 1.5rem;
-}
-
-.tree.joined::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  height: 1.5rem;
-  margin-left: calc(var(--stem) / -2);
-  border-left: var(--stem) solid var(--branch);
-}
-
-.tree.joined > li {
-  padding-top: 1.5rem;
-}
-
-.tree.joined > li::before,
-.tree.joined > li::after {
-  display: block;
-}
-
-.tree.joined > li:first-child::before,
-.tree.joined > li:last-child::after {
-  border: 0;
+@media (prefers-reduced-motion: reduce) {
+  .avatar {
+    transition: none;
+  }
 }
 
 .tree-hint {
@@ -2759,13 +2705,6 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
   .page-welcome h1 { font-size: 2.1rem; }
   .app-header h1 { font-size: 1.45rem; }
 
-  .node::before {
-    width: 2.75rem;
-    height: 2.75rem;
-  }
-
-  .node { font-size: 0.8rem; }
-
   /* the timeline becomes one column: line on the left, every event to its right */
   .timeline-heads {
     display: flex;
@@ -3022,34 +2961,6 @@ nav[aria-label="Main"] li:nth-child(3) a:hover {
 
   .page-auth main {
     padding-top: 2rem;
-  }
-
-  /* tree: the two family lines side by side, where they meet below */
-  [aria-labelledby="tree-heading"] {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 2rem;
-  }
-
-  [aria-labelledby="tree-heading"] .branch {
-    flex: 1 1 22rem;
-    margin: 1rem 0;
-  }
-
-  [aria-labelledby="tree-heading"] .branch-meet,
-  .tree-hint,
-  [aria-labelledby="tree-heading"] .see-all {
-    flex-basis: 100%;
-  }
-
-  .node::before {
-    width: 3.75rem;
-    height: 3.75rem;
-  }
-
-  .you::before {
-    width: 4.5rem;
-    height: 4.5rem;
   }
 
   .latest {

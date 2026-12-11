@@ -705,11 +705,22 @@ def family_tree(family_id):
 
     stories = [s for s in all_stories() if people & {p["id"] for p in s["subjects"]}]
 
+    # each line's name sits above where it starts on the drawing
+    drawing = tree_drawing(family_id)
+    if drawing:
+        spots = {n["unit"]: n for n in drawing["nodes"]}
+        for section, unit in zip(sections, drawing["branch_units"]):
+            section["left"], section["top"] = spots[unit]["left"], spots[unit]["top"]
+        for node in drawing["nodes"]:
+            if node["meet"]:
+                node["join"] = joins[node["unit"]]
+
     return {
         "id": family_id,
         "name": family["name"],
         "branches": sections,
         "meets": joins,
+        "drawing": drawing,
         "people_count": len(people),
         "story_count": len(stories),
         "latest": _latest_by_branch(stories, [b["root"] for b in branches] + meets),
@@ -731,6 +742,250 @@ def _latest_by_branch(stories, nodes, count=3):
     latest = sorted(latest, key=lambda s: s["added"], reverse=True)[:count]
     latest += [s for s in stories if s not in latest][:count - len(latest)]
     return latest
+
+
+# ---------- Drawing the tree ----------
+#
+# The layout above says who sits under whom. Here everyone gets one spot on a
+# single connected drawing: a row for each generation, the family lines side by
+# side, and the couple where two lines meet drawn once, between them. Spots are
+# in drawing units, 100 to a person, and tree.html turns them into percentages.
+
+PERSON = 100        # one person's width
+GAP = 22            # space between neighbors
+ROW = 190           # one generation, avatar top to avatar top
+TOP = 64            # room above the oldest generation for the family names
+AVATAR_MIDDLE = 30  # where a branch leaves a parent, behind their picture
+LEAVES_MAX = 6      # leaves on one branch; more stories still count
+BOND_LEAVES_MAX = 3 # leaves on a couple's line, for those with no branch leading to them
+
+
+def _units(family_id):
+    """The layout as one graph: a unit is a person or couple, drawn once.
+
+    Returns (units, edges, branch_units). An edge is (parent unit, child unit,
+    the person in the child unit it leads to)."""
+    branches, meets, _ = _layout(family_id)
+    units, edges, meet_of = [], [], {}
+    for m in meets:
+        units.append({"ids": list(m["ids"]), "meet": True})
+        for pid in m["ids"]:
+            meet_of[pid] = len(units) - 1
+
+    def add(node, parent):
+        ids = node["ids"]
+        if len(ids) == 1 and ids[0] in meet_of:
+            # someone who married into another line: their couple is drawn where the lines meet
+            index = meet_of[ids[0]]
+        else:
+            units.append({"ids": list(ids), "meet": False})
+            index = len(units) - 1
+        if parent is not None:
+            edges.append((parent, index, ids[0]))
+        for child in node["children"]:
+            add(child, index)
+        return index
+
+    branch_units = [add(b["root"], None) for b in branches]
+    for m in meets:
+        for child in m["children"]:
+            add(child, meet_of[m["ids"][0]])
+    return units, edges, branch_units
+
+
+def _person_lines(family_id):
+    """Which family line each person is drawn in: 'a', 'b' (alternating), or 'meet' for both."""
+    branches = _layout(family_id)[0]
+    lines = [(("a", "b")[i % 2], _descendants(b["root_id"])) for i, b in enumerate(branches)]
+
+    def line_of(pid):
+        found = {name for name, people in lines if pid in people}
+        return found.pop() if len(found) == 1 else ("meet" if found else None)
+
+    found = {}
+    for pid in _s().people:
+        found[pid] = line_of(pid)
+    for pid, line in list(found.items()):
+        if line is None:
+            # married in: drawn in their husband's or wife's colors
+            found[pid] = found.get(spouse_of(pid)) or "meet"
+    return found
+
+
+def _bezier(p0, p1, p2, p3, t):
+    """A point on a curve and the direction it's heading, in degrees."""
+    u = 1 - t
+    x = u**3 * p0[0] + 3 * u**2 * t * p1[0] + 3 * u * t**2 * p2[0] + t**3 * p3[0]
+    y = u**3 * p0[1] + 3 * u**2 * t * p1[1] + 3 * u * t**2 * p2[1] + t**3 * p3[1]
+    dx = 3 * u**2 * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t**2 * (p3[0] - p2[0])
+    dy = 3 * u**2 * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t**2 * (p3[1] - p2[1])
+    return x, y, math.degrees(math.atan2(dy, dx))
+
+
+def tree_drawing(family_id):
+    """Where everyone goes on the tree page, and the branches between them."""
+    units, edges, branch_units = _units(family_id)
+    if not units:
+        return None
+    count = len(units)
+    parents = [[] for _ in units]
+    kids = [[] for _ in units]
+    for parent, child, pid in edges:
+        parents[child].append(parent)
+        kids[parent].append((child, pid))
+
+    # rows: children below their parents, and someone with no parents on the
+    # tree (like an in-law's mother) one row above their children
+    row = [0] * count
+    for _ in range(count + 1):
+        changed = False
+        for parent, child, _pid in edges:
+            if row[child] < row[parent] + 1:
+                row[child], changed = row[parent] + 1, True
+        for u in range(count):
+            if not parents[u] and kids[u]:
+                want = min(row[c] for c, _pid in kids[u]) - 1
+                if want > row[u]:
+                    row[u], changed = want, True
+        if not changed:
+            break
+
+    # left to right: each family line in turn, children under their parents, and a
+    # couple where two lines meet placed at the edge of the first line, beside the next
+    x = [0.0] * count
+    placed = set()
+    edge_of_row = {}
+    cursor = 0.0
+
+    def width(u):
+        return PERSON * len(units[u]["ids"])
+
+    def spot(u, pid):
+        return x[u] - width(u) / 2 + PERSON * (units[u]["ids"].index(pid) + 0.5)
+
+    def place(u, via=None):
+        nonlocal cursor
+        placed.add(u)
+        if via and units[u]["meet"]:
+            # the partner whose line is drawn first sits on that side
+            units[u]["ids"].remove(via)
+            units[u]["ids"].insert(0, via)
+        already = [k for k in kids[u] if k[0] in placed]
+        joining = [k for k in kids[u] if k[0] not in placed and len(parents[k[0]]) > 1]
+        rest = [k for k in kids[u] if k not in already and k not in joining]
+        for child, pid in rest + joining:
+            if child not in placed:
+                place(child, pid)
+        w = width(u)
+        if kids[u]:
+            spots = [spot(child, pid) for child, pid in kids[u]]
+            centre = (min(spots) + max(spots)) / 2
+        else:
+            centre = cursor + w / 2
+        centre = max(centre, edge_of_row.get(row[u], -math.inf) + GAP + w / 2)
+        x[u] = centre
+        edge_of_row[row[u]] = centre + w / 2
+        cursor = max(cursor, centre + w / 2 + GAP)
+
+    for u in branch_units + list(range(count)):
+        if u not in placed and not parents[u]:
+            place(u)
+    for u in range(count):
+        if u not in placed:
+            place(u)
+
+    left = min(x[u] - width(u) / 2 for u in range(count)) - GAP
+    right = max(x[u] + width(u) / 2 for u in range(count)) + GAP
+    rows = max(row) + 1
+    drawing_width = right - left
+    drawing_height = TOP + (rows - 1) * ROW + 150
+
+    def at(u):
+        return x[u] - left, TOP + row[u] * ROW
+
+    line = _person_lines(family_id)
+    about = _story_index()["about"]
+
+    def stories_under(u, seen=None):
+        seen = seen if seen is not None else set()
+        if u in seen:
+            return set()
+        seen.add(u)
+        found = {i for pid in units[u]["ids"] for i in about.get(pid, [])}
+        for child, _pid in kids[u]:
+            found |= stories_under(child, seen)
+        return found
+
+    limbs = []
+    for parent, child, pid in edges:
+        (px, py), (cx, cy) = at(parent), at(child)
+        cx += spot(child, pid) - x[child]
+        start, end = (px, py + AVATAR_MIDDLE), (cx, cy + 4)
+        bend = (end[1] - start[1]) * 0.55
+        c1, c2 = (start[0], start[1] + bend), (end[0], end[1] - bend)
+        leaves = []
+        n = min(len(about.get(pid, [])), LEAVES_MAX)
+        for k in range(n):
+            t = 0.55 if n == 1 else 0.32 + 0.5 * k / (n - 1)
+            lx, ly, heading = _bezier(start, c1, c2, end, t)
+            side = 1 if k % 2 == 0 else -1
+            leaves.append({"x": round(lx, 1), "y": round(ly, 1), "angle": round(heading + side * 55)})
+        thickness = 2.5 + min(math.sqrt(len(stories_under(child))) * 1.1, 4.5)
+        limbs.append({
+            "d": "M{:.1f} {:.1f}C{:.1f} {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}".format(*start, *c1, *c2, *end),
+            "line": line.get(pid, "meet"), "width": round(thickness, 1), "leaves": leaves,
+        })
+
+    # a couple is joined by a short line between their pictures. Someone with no
+    # branch leading to them, like the oldest couple, grows their leaves there
+    led_to = {pid for _parent, _child, pid in edges}
+    bonds = []
+    for u in range(count):
+        ids = units[u]["ids"]
+        if len(ids) == 2:
+            ux, uy = at(u)
+            y = uy + AVATAR_MIDDLE
+            for side, pid in ((-1, ids[0]), (1, ids[1])):
+                leaves = []
+                n = 0 if pid in led_to else min(len(about.get(pid, [])), BOND_LEAVES_MAX)
+                for k in range(n):
+                    # between the pictures, pointing up and down in turn
+                    lx = ux + side * (10 + 8 * k)
+                    leaves.append({"x": round(lx, 1), "y": y, "angle": (-60 if k % 2 == 0 else 60) + (180 if side < 0 else 0)})
+                bonds.append({"x1": round(ux + side * PERSON / 2, 1), "x2": round(ux, 1), "y": y,
+                              "line": line.get(pid), "leaves": leaves})
+
+    # a soft glow behind each family line, and where they meet
+    glows = []
+    for name in ("a", "b", "meet"):
+        mine = [u for u in range(count) if line.get(units[u]["ids"][0]) == name]
+        if mine:
+            xs = [at(u)[0] for u in mine]
+            ys = [at(u)[1] for u in mine]
+            glows.append({"line": name, "cx": round((min(xs) + max(xs)) / 2), "cy": round((min(ys) + max(ys)) / 2 + 50),
+                          "rx": round((max(xs) - min(xs)) / 2 + 130), "ry": round((max(ys) - min(ys)) / 2 + 120)})
+
+    nodes = []
+    for u in sorted(range(count), key=lambda u: (row[u], x[u])):
+        ux, uy = at(u)
+        people = []
+        for pid in units[u]["ids"]:
+            p = get_person(pid)
+            born, died = p.get("born"), p.get("died")
+            people.append(dict(
+                p, line=line.get(pid), stories=len(about.get(pid, [])), is_viewer=pid == _s().viewer_id,
+                initials=(p["first"][:1] + p["last"][:1]).upper(),
+                years=f"{born}–{died}" if born and died else f"b. {born}" if born else (f"d. {died}" if died else "")))
+        nodes.append({"unit": u, "people": people, "meet": units[u]["meet"],
+                      "left": round(ux / drawing_width * 100, 3), "top": round(uy / drawing_height * 100, 3)})
+
+    return {
+        "width": round(drawing_width), "height": round(drawing_height),
+        "slot": round(PERSON / drawing_width * 100, 3),
+        "people_wide": round(drawing_width / PERSON, 2),
+        "limbs": limbs, "bonds": bonds, "glows": glows, "nodes": nodes,
+        "branch_units": branch_units,
+    }
 
 
 def people_only_in(family_ids, leaving=None):
